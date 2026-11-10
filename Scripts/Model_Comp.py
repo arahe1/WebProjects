@@ -1,4 +1,6 @@
 import pandas as pd
+pd.set_option('display.max_columns', None)
+from Imports import PyFunc as ps
 
 files = [
     "Model_Results_Week_3.md",
@@ -6,7 +8,8 @@ files = [
     "Model_Results_Week_5.md",
     "Model_Results_Week_6.md",
     "Model_Results_Week_7.md",
-    "Model_Results_Week_8.md"
+    "Model_Results_Week_8.md",
+    "Model_Results_Week_9.md"
 ]
 
 
@@ -35,23 +38,11 @@ def read_markdown_tables(file):
         # Remove markdown separator row
         table = [
             row for row in table
-            if not all(
-                c.strip().replace("-", "").replace(":", "") == ""
-                for c in row.strip("|").split("|")
-            )
-        ]
+            if not all(c.strip().replace("-", "").replace(":", "") == "" for c in row.strip("|").split("|"))]
 
-        rows = [
-            [value.strip() for value in row.strip("|").split("|")]
-            for row in table
-        ]
+        rows = [[value.strip() for value in row.strip("|").split("|")]for row in table]
 
-        dfs.append(
-            pd.DataFrame(
-                rows[1:],
-                columns=rows[0],
-            )
-        )
+        dfs.append(pd.DataFrame(rows[1:],columns=rows[0],))
 
     return dfs
 
@@ -83,29 +74,16 @@ metrics = [
 ]
 
 for metric in metrics:
-    all_stats[metric] = pd.to_numeric(
-        all_stats[metric],
-        errors="coerce",
-    )
+    all_stats[metric] = pd.to_numeric(all_stats[metric],errors="coerce",)
 
 
 for metric in metrics:
-    table = all_stats.pivot_table(
-        index=["Pos", "Stat"],
-        columns="Run",
-        values=metric,
-        sort=False,
-    )
+    table = all_stats.pivot_table(index=["Pos", "Stat"],columns="Run",values=metric,sort=False,)
 
 output = []
 
 for metric in metrics:
-    table = all_stats.pivot_table(
-        index=["Pos", "Stat"],
-        columns="Run",
-        values=metric,
-        sort=False,
-    )
+    table = all_stats.pivot_table(index=["Pos", "Stat"],columns="Run",values=metric,sort=False,)
 
     output.append(f"# {metric}\n")
     output.append(table.to_markdown())
@@ -113,5 +91,17 @@ for metric in metrics:
 
 with open("Model_Comparison.md", "w") as f:
     f.write("\n".join(output))
+
+
+df1 = pd.read_csv("CSVs/Week_9_Game_Predictions.csv")
+df2 = pd.read_csv("CSVs/Week_9_Scores_2026.csv", sep=",", quoting=3)
+results, summary = ps.validate_nfl_predictions(df1, df2)
+
+with open("Week_9_Validation_Results.md", "w") as f:
+    f.write("# Week 9 NFL Prediction Results\n\n")
+    f.write("## Overall Summary\n\n")
+    f.write(summary.to_markdown(index=False))
+    f.write("\n\n## Game-by-Game Results\n\n")
+    f.write(results.to_markdown(index=False))
 
 

@@ -4411,6 +4411,42 @@ def dominancehtml(alldataframes):
         with open(f"Dominance_html/{name}.html", "w", encoding="utf-8") as f:
             f.write(html_script)
 
+#Scores Model Analysis
+def validate_nfl_predictions(predictions, actuals):
+    pred = pd.read_csv(predictions) if isinstance(predictions, str) else predictions.copy()
+    actual = pd.read_csv(actuals, encoding="utf-8-sig") if isinstance(actuals, str) else actuals.copy()
+    pred.columns = pred.columns.str.strip()
+    actual.columns = actual.columns.str.strip()
+    for col in ["Home", "Away", "Winner"]: pred[col] = pred[col].astype(str).str.strip().str.upper()
+    for col in ["Team", "Opp"]: actual[col] = actual[col].astype(str).str.strip().str.upper()
+    for col in ["Rank", "Home Score", "Away Score", "Total", "Home Spread"]: pred[col] = pd.to_numeric(pred[col], errors="coerce")
+    actual["is_home"] = ~actual["Result"].astype(str).str.contains("@")
+    home_actual = actual[actual["is_home"]].copy()
+    home_actual = home_actual.rename(columns={"Team": "Home", "Opp": "Away", "Pts": "Actual Home Score", "PtsO": "Actual Away Score"})
+    actual_games = home_actual[["Home", "Away", "Actual Home Score", "Actual Away Score"]].drop_duplicates(subset=["Home", "Away"])
+    results = pred.merge(actual_games, on=["Home", "Away"], how="left")
+    missing = results["Actual Home Score"].isna()
+    if missing.any(): raise ValueError("Could not find actual results for: " + str(results.loc[missing, ["Home", "Away"]].values.tolist()))
+    results["Actual Winner"] = np.where(results["Actual Home Score"] > results["Actual Away Score"], results["Home"], np.where(results["Actual Away Score"] > results["Actual Home Score"], results["Away"], "TIE"))
+    results["Winner Correct"] = results["Winner"] == results["Actual Winner"]
+    results["Home Score Error"] = results["Home Score"] - results["Actual Home Score"]
+    results["Away Score Error"] = results["Away Score"] - results["Actual Away Score"]
+    results["Predicted Total"] = results["Home Score"] + results["Away Score"]
+    results["Actual Total"] = results["Actual Home Score"] + results["Actual Away Score"]
+    results["Total Error"] = results["Predicted Total"] - results["Actual Total"]
+    results["ATS Difference"] = (results["Actual Home Score"] - results["Actual Away Score"]) + results["Home Spread"]
+    results["ATS Result"] = np.select([results["ATS Difference"] > 0, results["ATS Difference"] < 0], ["WIN", "LOSS"], default="PUSH")
+    results["Home Score Absolute Error"] = results["Home Score Error"].abs()
+    results["Away Score Absolute Error"] = results["Away Score Error"].abs()
+    results["Total Absolute Error"] = results["Total Error"].abs()
+    total_games = len(results)
+    ats_wins = (results["ATS Result"] == "WIN").sum()
+    ats_losses = (results["ATS Result"] == "LOSS").sum()
+    ats_pushes = (results["ATS Result"] == "PUSH").sum()
+    average_score_bias = pd.concat([results["Home Score Error"], results["Away Score Error"]]).mean()
+    average_total_bias = results["Total Error"].mean()
+    summary = pd.DataFrame([{"Games": total_games, "Correct Winners": int(results["Winner Correct"].sum()), "Incorrect Winners": int(total_games - results["Winner Correct"].sum()), "Winner Accuracy %": round(results["Winner Correct"].mean() * 100, 2), "Average Home Score Error": round(results["Home Score Absolute Error"].mean(), 2), "Average Away Score Error": round(results["Away Score Absolute Error"].mean(), 2), "Average Score Error": round(pd.concat([results["Home Score Absolute Error"], results["Away Score Absolute Error"]]).mean(), 2), "Average Total Error": round(results["Total Absolute Error"].mean(), 2), "Average Score Bias": round(average_score_bias, 2), "Average Total Points Bias": round(average_total_bias, 2), "ATS Wins": int(ats_wins), "ATS Losses": int(ats_losses), "ATS Pushes": int(ats_pushes), "ATS Win %": round(ats_wins / (ats_wins + ats_losses) * 100, 2) if ats_wins + ats_losses else 0}])
+    return results, summary
 
 #MLB Scripts
 

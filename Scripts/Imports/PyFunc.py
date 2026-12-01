@@ -3006,8 +3006,35 @@ def weeklySuperFlexdataframe(useful, teamtotals):
 
     return SuperFlex
 
-
 def injuryremovalweekly(superflex):
+    # Erasing Injured Players from DataFrames using ESPN
+
+    url = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries'
+
+    response = requests.get(url, timeout=20)
+    response.raise_for_status()
+
+    injury_data = response.json()
+
+    hurtplayers = []
+
+    for team in injury_data.get('injuries', []):
+        for injury in team.get('injuries', []):
+
+            player_name = injury.get('athlete', {}).get('displayName')
+            status = injury.get('type', {}).get('description', '').lower()
+
+            if player_name and status in ['out', 'injured reserve']:
+                hurtplayers.append(player_name)
+
+    #print("Players removed:", hurtplayers)
+
+    superflex = superflex[
+        ~superflex['Player'].isin(hurtplayers)
+    ]
+
+    return superflex
+#def injuryremovalweekly(superflex):
     #Erasing Injured Players from DataFrames using ESPN
 
     # URL of the website you want to scrape
@@ -3021,7 +3048,7 @@ def injuryremovalweekly(superflex):
     }
 
     response = requests.get(url, headers=headers)
-
+    print("Status Code:", response.status_code)
     soup = BeautifulSoup(response.text, "html.parser")
 
     # Get all team name spans
@@ -3035,7 +3062,7 @@ def injuryremovalweekly(superflex):
 
         # Extract headers
         headers = [th.get_text(strip=True).lower() for th in table.find_all("th")]
-
+        print(headers)
         # Extract rows
         rows = table.find_all("tr")[1:]  # skip header row
         for row in rows:
@@ -3060,7 +3087,7 @@ def injuryremovalweekly(superflex):
     ]
 
 
-    #print(IR_Players)
+    print(IR_Players)
     #print(superflex.columns.tolist())
     #print(superflex['Player'].isin(IR_Players).value_counts())
     superflex = superflex[~superflex['Player'].isin(IR_Players)]

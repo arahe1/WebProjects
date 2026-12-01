@@ -15,7 +15,6 @@ for filename in os.listdir(directory_path):
             and year in filename):
         Week += 1
 
-
 SuperFlex = pd.read_csv("CSVs/SuperFlex.csv")
 #print(SuperFlex[SuperFlex['Pos.'] == 'QB'])
 SuperFlex = ps.get_starting_qbs(SuperFlex)

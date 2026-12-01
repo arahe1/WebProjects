@@ -3006,33 +3006,104 @@ def weeklySuperFlexdataframe(useful, teamtotals):
 
     return SuperFlex
 
-def injuryremovalweekly(superflex):
-    # Erasing Injured Players from DataFrames using ESPN
 
-    url = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries'
+def injuryremovalweekly(superflex, remove_doubtful=False):
+    ir_url = 'https://www.sharpfootballanalysis.com/analysis/nfl-injury-report-ir-tracker/'
+    practice_url = 'https://www.sharpfootballanalysis.com/betting/nfl-injury-report-this-week-all-32-teams/'
 
-    response = requests.get(url, timeout=20)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.sharpfootballanalysis.com/",
+        "Connection": "keep-alive",
+    }
+
+    session = requests.Session()
+    session.headers.update(headers)
+
+    response = session.get(ir_url, timeout=30)
+    print("IR Status:", response.status_code)
+    soup = BeautifulSoup(response.text, "html.parser")
+    IR_Players = []
+    valid_positions = ['QB', 'RB', 'WR', 'TE']
+
+    for li in soup.find_all("li"):
+        text = li.get_text(" ", strip=True)
+        parts = text.replace("–", "—").split("—")
+        if len(parts) < 2:
+            continue
+        first_part = parts[0].strip()
+        name = first_part.split(",")[0].strip()
+        positions = []
+        for part in parts:
+            for item in part.split(","):
+                if item.strip().upper() in valid_positions:
+                    positions.append(item.strip().upper())
+        if name and positions:
+            IR_Players.append(name)
+
+    IR_Players = list(set(IR_Players))
+    print("IR Skill Players:", len(IR_Players))
+    #print("Puka found:", 'Puka Nacua' in IR_Players)
+    #print("IR Players:", sorted(IR_Players))
+
+    response = session.get(practice_url, timeout=30)
+    print("Practice Status:", response.status_code)
+    soup = BeautifulSoup(response.text, "html.parser")
+    Practice_Players = []
+
+    for table in soup.find_all("table"):
+        headers = [th.get_text(" ", strip=True).lower() for th in table.find_all("th")]
+        player_index = next((i for i, h in enumerate(headers) if h == "player"), None)
+        position_index = next((i for i, h in enumerate(headers) if h in ['pos', 'position']), None)
+        status_index = next((i for i, h in enumerate(headers) if "game status" in h), None)
+        if player_index is None or position_index is None or status_index is None:
+            continue
+        for row in table.find_all("tr")[1:]:
+            cols = row.find_all("td")
+            if len(cols) <= max(player_index, position_index, status_index):
+                continue
+            player = cols[player_index].get_text(" ", strip=True)
+            position = cols[position_index].get_text(" ", strip=True).upper()
+            status = cols[status_index].get_text(" ", strip=True).lower()
+            if position not in valid_positions:
+                continue
+            if status == 'out':
+                Practice_Players.append(player)
+            elif remove_doubtful and status == 'doubtful':
+                Practice_Players.append(player)
+
+    Practice_Players = list(set(Practice_Players))
+    IR_Players = list(set(IR_Players + Practice_Players))
+
+    print("Practice Report Players:", len(Practice_Players))
+    print("Total Players Being Removed:", len(IR_Players))
+    #print("Players being removed:", sorted(IR_Players))
+
+    IR_Players_Normalized = [player.lower().strip() for player in IR_Players]
+    superflex = superflex[~superflex['Player'].str.lower().str.strip().isin(IR_Players_Normalized)]
+
+    return superflex
+
+#def injuryremovalweekly(superflex):
+    url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+    response = requests.get(url, timeout=30)
     response.raise_for_status()
-
     injury_data = response.json()
-
     hurtplayers = []
 
-    for team in injury_data.get('injuries', []):
-        for injury in team.get('injuries', []):
+    for team_group in injury_data.get("injuries", []):
+        team_name = team_group.get("team", {}).get("displayName", "")
+        for player in team_group.get("injuries", []):
+            athlete = player.get("athlete", {})
+            hurtplayers.append({"name": athlete.get("displayName", ""), "team": team_name, "status": player.get("status", ""), "injury": player.get("type", {}).get("name", "")})
 
-            player_name = injury.get('athlete', {}).get('displayName')
-            status = injury.get('type', {}).get('description', '').lower()
+    IR_Players = [player["name"] for player in hurtplayers if player["status"] in ["Out", "Injured Reserve"]]
+    print("Total injury records:", len(hurtplayers))
+    print("Players being removed:", IR_Players)
 
-            if player_name and status in ['out', 'injured reserve']:
-                hurtplayers.append(player_name)
-
-    #print("Players removed:", hurtplayers)
-
-    superflex = superflex[
-        ~superflex['Player'].isin(hurtplayers)
-    ]
-
+    superflex = superflex[~superflex["Player"].isin(IR_Players)]
     return superflex
 #def injuryremovalweekly(superflex):
     #Erasing Injured Players from DataFrames using ESPN
@@ -3042,15 +3113,32 @@ def injuryremovalweekly(superflex):
 
     # Send an HTTP GET request to the URL
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36',
-        'Referer': 'https://www.google.com/',  # optional, but can help
-        'Accept-Language': 'en-US,en;q=0.9',
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Referer": "https://www.espn.com/",
+        "Connection": "keep-alive",
     }
 
-    response = requests.get(url, headers=headers)
-    print("Status Code:", response.status_code)
-    soup = BeautifulSoup(response.text, "html.parser")
+    response = requests.get(url, headers=headers, timeout=30)
 
+    print("Status:", response.status_code)
+    print("URL:", response.url)
+    print("Headers:", dict(response.headers))
+    print("Content:", repr(response.content[:500]))
+    soup = BeautifulSoup(response.text, "html.parser")
+    print("Team spans:", len(soup.find_all("span", class_="injuries__teamName")))
+    print("Tables:", len(soup.find_all("table")))
+    print("All table classes:", [t.get("class") for t in soup.find_all("table")])
+    print("Injury-related classes:", [
+        c for c in set(
+            cls
+            for tag in soup.find_all(class_=True)
+            for cls in tag.get("class", [])
+        )
+        if "injur" in c.lower()
+    ])
     # Get all team name spans
     team_spans = soup.find_all("span", class_="injuries__teamName")
 

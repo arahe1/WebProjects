@@ -11,7 +11,9 @@ files = [
     "Model_Results_Week_8.md",
     "Model_Results_Week_9.md",
     "Model_Results_Week_10.md",
-    "Model_Results_Week_11.md"
+    "Model_Results_Week_11.md",
+    "Model_Results_Week_12.md",
+    "Model_Results_Week_13.md"
 ]
 
 
@@ -95,12 +97,12 @@ with open("Model_Comparison.md", "w") as f:
     f.write("\n".join(output))
 
 
-df1 = pd.read_csv("CSVs/Week_11_Game_Predictions.csv")
-df2 = pd.read_csv("CSVs/Week_11_Scores_2026.csv", sep=",", quoting=3)
+df1 = pd.read_csv("CSVs/Week_13_Game_Predictions.csv")
+df2 = pd.read_csv("CSVs/Week_13_Scores_2026.csv", sep=",", quoting=3)
 results, summary = ps.validate_nfl_predictions(df1, df2)
 
-with open("Week_11_Validation_Results.md", "w") as f:
-    f.write("# Week 10 NFL Prediction Results\n\n")
+with open("Week_13_Validation_Results.md", "w") as f:
+    f.write("# Week 13 NFL Prediction Results\n\n")
     f.write("## Overall Summary\n\n")
     f.write(summary.to_markdown(index=False))
     f.write("\n\n## Game-by-Game Results\n\n")

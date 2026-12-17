@@ -4550,17 +4550,43 @@ def validate_nfl_predictions(predictions, actuals):
     results["Actual Total"] = results["Actual Home Score"] + results["Actual Away Score"]
     results["Total Error"] = results["Predicted Total"] - results["Actual Total"]
     results["ATS Difference"] = (results["Actual Home Score"] - results["Actual Away Score"]) + results["Home Spread"]
+    results["Actual Spread"] = results["Actual Home Score"] - results["Actual Away Score"]
+    results["Spread Error"] = -results["Home Spread"] - results["Actual Spread"]
+    results["Spread Absolute Error"] = results["Spread Error"].abs()
     results["ATS Result"] = np.select([results["ATS Difference"] > 0, results["ATS Difference"] < 0], ["WIN", "LOSS"], default="PUSH")
     results["Home Score Absolute Error"] = results["Home Score Error"].abs()
     results["Away Score Absolute Error"] = results["Away Score Error"].abs()
     results["Total Absolute Error"] = results["Total Error"].abs()
+    results["Spread Predicted Winner"] = np.where(results["Home Spread"] < 0, results["Home"], np.where(results["Home Spread"] > 0, results["Away"], "TIE"))
+    results["Spread Direction Correct"] = (results["Spread Predicted Winner"] == results["Actual Winner"])
     total_games = len(results)
     ats_wins = (results["ATS Result"] == "WIN").sum()
     ats_losses = (results["ATS Result"] == "LOSS").sum()
     ats_pushes = (results["ATS Result"] == "PUSH").sum()
     average_score_bias = pd.concat([results["Home Score Error"], results["Away Score Error"]]).mean()
     average_total_bias = results["Total Error"].mean()
-    summary = pd.DataFrame([{"Games": total_games, "Correct Winners": int(results["Winner Correct"].sum()), "Incorrect Winners": int(total_games - results["Winner Correct"].sum()), "Winner Accuracy %": round(results["Winner Correct"].mean() * 100, 2), "Average Home Score Error": round(results["Home Score Absolute Error"].mean(), 2), "Average Away Score Error": round(results["Away Score Absolute Error"].mean(), 2), "Average Score Error": round(pd.concat([results["Home Score Absolute Error"], results["Away Score Absolute Error"]]).mean(), 2), "Average Total Error": round(results["Total Absolute Error"].mean(), 2), "Average Score Bias": round(average_score_bias, 2), "Average Total Points Bias": round(average_total_bias, 2), "ATS Wins": int(ats_wins), "ATS Losses": int(ats_losses), "ATS Pushes": int(ats_pushes), "ATS Win %": round(ats_wins / (ats_wins + ats_losses) * 100, 2) if ats_wins + ats_losses else 0}])
+    average_spread_error = results["Spread Absolute Error"].mean()
+    spread_bias = results["Spread Error"].mean()
+    within_3 = (results["Spread Absolute Error"] <= 3).mean() * 100
+    within_7 = (results["Spread Absolute Error"] <= 7).mean() * 100
+    within_10 = (results["Spread Absolute Error"] <= 10).mean() * 100
+    summary = pd.DataFrame([{"Games": total_games, 
+                            "Correct Winners": int(results["Winner Correct"].sum()), 
+                            "Incorrect Winners": int(total_games - results["Winner Correct"].sum()), 
+                            "Winner Accuracy %": round(results["Winner Correct"].mean() * 100, 2), 
+                            "Average Home Score Error": round(results["Home Score Absolute Error"].mean(), 2), 
+                            "Average Away Score Error": round(results["Away Score Absolute Error"].mean(), 2), 
+                            "Average Score Error": round(pd.concat([results["Home Score Absolute Error"], results["Away Score Absolute Error"]]).mean(), 2), 
+                            "Average Total Error": round(results["Total Absolute Error"].mean(), 2), "Average Score Bias": round(average_score_bias, 2), 
+                            "Average Total Points Bias": round(average_total_bias, 2), "ATS Wins": int(ats_wins), "ATS Losses": int(ats_losses), 
+                            "ATS Pushes": int(ats_pushes), 
+                            "ATS Win %": round(ats_wins / (ats_wins + ats_losses) * 100, 2) if ats_wins + ats_losses else 0,
+                            "Average Spread Error": round(average_spread_error, 2),
+                            "Spread Bias": round(spread_bias, 2),
+                            "Within 3 Points %": round(within_3, 2),
+                            "Within 7 Points %": round(within_7, 2),
+                            "Within 10 Points %": round(within_10, 2),
+                            "Spread Direction Accuracy %": round(results["Spread Direction Correct"].mean() * 100, 2)}])
     return results, summary
 
 #MLB Scripts

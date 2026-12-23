@@ -74,430 +74,7 @@ def build_age_curves(Total_Stats):
     return Age_Curve, curves
 
 
-#NFL Scripts
-def split_df_by_position(df, position_col="Pos."):
-    dfs = {"All": df.copy()}
-
-    for position in df[position_col].dropna().unique():
-        dfs[position] = df[df[position_col] == position].copy()
-
-    return dfs
-
-
-def add_fantasy_points(df):
-    """
-    Add PPR and Standard fantasy points to a player stats DataFrame.
-
-    Scoring:
-        Passing:
-            1 point per 25 passing yards
-            4 points per passing TD
-            -2 points per INT
-
-        Rushing:
-            1 point per 10 rushing yards
-            6 points per rushing TD
-
-        Receiving:
-            1 point per 10 receiving yards
-            6 points per receiving TD
-            PPR: 1 point per reception
-            Standard: 0 points per reception
-    """
-
-    ppr = (
-        (df["PassYds"] / 25)
-        + (df["PassTD"] * 4)
-        - (df["Int"] * 2)
-        + (df["RushYds"] / 10)
-        + (df["RushTD"] * 6)
-        + (df["RecYds"] / 10)
-        + (df["RecTD"] * 6)
-        + df["Rec"]
-    )
-
-    standard = (
-        (df["PassYds"] / 25)
-        + (df["PassTD"] * 4)
-        - (df["Int"] * 2)
-        + (df["RushYds"] / 10)
-        + (df["RushTD"] * 6)
-        + (df["RecYds"] / 10)
-        + (df["RecTD"] * 6)
-    )
-
-    col_idx = df.columns.get_loc("Pos.")
-
-    df.insert(col_idx + 1, "PPR", ppr)
-    df.insert(col_idx + 2, "Std", standard)
-
-    return df
-
-
-def get_nfl_week_files(year, folder="CSVs"):
-    files = []
-
-    for filename in os.listdir(folder):
-        if filename.startswith("Week_") and filename.endswith(f"_NFL_{year}.csv"):
-            files.append(os.path.join(folder, filename))
-
-    # Sort by week number
-    files.sort(key=lambda x: int(os.path.basename(x).split("_")[1]))
-
-    return files
-
-
-def get_nfl_scores_files(year, folder="CSVs"):
-    files = []
-
-    for filename in os.listdir(folder):
-        if filename.startswith("Week_") and filename.endswith(f"_Scores_{year}.csv"):
-            files.append(os.path.join(folder, filename))
-
-    # Sort by week number
-    files.sort(key=lambda x: int(os.path.basename(x).split("_")[1]))
-
-    return files
-
-
-def importstats(csv): #imports CSV's via list and organizes them appropriately
-    Dataframes=[]
-
-    # Stats need to be from Stathead by sorted >0 snaps, pass attempts, rush attempts, targets
-    
-    if not isinstance(csv, list):
-        raise TypeError("Expected a List of CSV Files")
-    
-    for file in csv:
-        if not isinstance(file, str):
-            raise TypeError(f"List should contain strings of CSV file names. Got {type(file)}: {file}")
-        if not file.lower().endswith('.csv'):
-            raise ValueError(f"File is not a CSV file: {file}")
-        if not os.path.exists(file):
-            raise ValueError(f"File not found: {file}")
-
-    for ele in csv:
-        importer = pd.read_csv(ele, quotechar="'")
-        Dataframes.append(importer)
-    for i, df in enumerate(Dataframes):
-        df.columns = df.columns.str.replace('"', '', regex=False)
-        df = df.drop(['Rk', 'Day', 'Date', 'Unnamed: 12', 'Opp', 'Result', 'Att', 'Att.1', 'Tgt', 'G#', 'Week','OffSnp'], axis=1)
-        df = df.rename(columns={'1D': 'Rush1D', '1D.1': 'Rec1D', 'OffSnp.1': 'OffSnp', 'Att.2': 'PassAtt','TD': 'PassTD', 'Yds': 'PassYds', 'Y/A': 'PassY/A', 'Yds.1': 'SackYds', 'Succ%': 'PassSucc%', 'Att.3': 'RushAtt','TD.1': 'RushTD', 'Yds.2': 'RushYds', 'Y/A/1': 'RushY/A', 'Succ%.1': 'RushSucc%', 'Tgt.1': 'Tgt', 'Yds.3': 'RecYds', 'TD.2': 'RecTD', 'Succ%.2': 'RecSucc%'})
-
-        Dataframes[i] = df
-
-
-    return Dataframes
-
-
-def schedulemaker(csv):
-    if not isinstance(csv, str):
-        raise TypeError(f"Input should be a CSV path to file name as a string. Got {type(csv)}: {csv}")
-    if not csv.lower().endswith('.csv'):
-        raise ValueError(f"File is not a CSV file: {csv}")
-    if not os.path.exists(csv):
-        raise ValueError(f"File not found: {csv}")
-
-    # Get Schedule Grid from YEAR NFL Season Schedule Grid ESPN website
-    # https://www.espn.com/nfl/schedulegrid
-    
-    # NFL Schedule
-    Schedule = pd.read_csv(csv)
-    Schedule = Schedule.map(lambda x: x.replace('@', '') if isinstance(x, str) else x)
-
-    #Conform to Stathead Labels
-    Schedule = Schedule.map(lambda x: x.replace('GB', 'GNB') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('KC', 'KAN') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('LV', 'LVR') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('NO', 'NOR') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('NE', 'NWE') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('SF', 'SFO') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('TB', 'TAM') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('WAS', 'WSH') if isinstance(x, str) else x)
-
-    return Schedule
-
-
-def totalstatcombiner(dflist):
-    Combined = pd.DataFrame()
-    Total_Stats = pd.DataFrame()
-    if not isinstance(dflist, list):
-        raise TypeError("Expected a List of dataframes Files")
-    
-    for file in dflist:
-        if not isinstance(file, pd.DataFrame):
-            raise TypeError(f"List should contain strings of dataframes. Got {type(file)}: {file}")
-
-    Combined = pd.concat(dflist, ignore_index=True)
-    latest_rows = Combined.groupby("Player").last().reset_index()
-    latest_col = latest_rows[["Player", "Team"]]
-    Filtered = Combined.merge(latest_col, on=["Player", "Team"], how="inner")
-    Numeric = Filtered.groupby("Player", as_index=False).sum(numeric_only=True)
-    NonNumeric = latest_rows.drop(columns=Numeric.columns[1:], errors="ignore")
-    Total_Stats = Numeric.merge(NonNumeric, on="Player")
-
-    #Combined = pd.concat(dflist, ignore_index=True)
-    #Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).sum(numeric_only=True)
-    #Non_Numeric_Part = Combined.groupby('Player', as_index=False).first(numeric_only=False).drop(columns=Numeric_Part.columns[1:])
-    #Non_Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).agg({'Team': 'last'})
-    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on='Player')
-    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on=['Player', 'Team'], how='left')
-
-    return Total_Stats
-
-
-def individualtotals(dflist):
-    
-    if not isinstance(dflist, list):
-        raise TypeError("Expected a List of dataframes Files")
-
-    # Collect totals ONLY for games the player played in
-
-    # Initialize a list to collect results
-    totals = []
-    #teamtotals = []
-
-    # Name of the column with player names
-    name_col = "Player"  
-
-    # Use a set to collect unique names
-    unique_names = set()
-
-    for df in dflist:
-        unique_names.update(df[name_col].dropna().unique())
-
-        
-
-    # Convert back to list if needed
-    unique_names_list = list(unique_names)
-
-    # Loop through each player in unique_names_list
-    for player in unique_names_list:
-        player_pos = None
-
-        total_ind_pass_att = 0  
-        total_ind_pass_yards = 0
-        total_ind_pass_td = 0
-        total_ind_int = 0
-        total_ind_targets = 0
-        total_ind_rec = 0
-        total_ind_rec_yards = 0
-        total_ind_rec_td = 0
-        total_ind_rush_att = 0
-        total_ind_rush_yards = 0
-        total_ind_rush_td = 0
-
-        ind_total_PA = 0
-        ind_total_PY = 0
-        ind_total_PT = 0
-        ind_total_int = 0
-        ind_total_T = 0
-        ind_total_R = 0
-        ind_total_RY = 0
-        ind_total_RT = 0
-        ind_total_Ru = 0
-        ind_total_RuY = 0
-        ind_total_RuT = 0
-        
-        for df in dflist:
-            if player in df['Player'].values:
-                # Get the player's team (assumes 1 team per player per df)
-                player_team = df.loc[df['Player'] == player, 'Team'].iloc[0]
-                player_pos = df.loc[df['Player'] == player, 'Pos.'].iloc[0]
-
-                ind_total_PA = df.loc[df['Team'] == player_team, 'PassAtt'].sum()
-                ind_total_PY = df.loc[df['Team'] == player_team, 'PassYds'].sum()
-                ind_total_PT = df.loc[df['Team'] == player_team, 'PassTD'].sum()
-                ind_total_int = df.loc[df['Team'] == player_team, 'Int'].sum()
-                ind_total_T = df.loc[df['Team'] == player_team, 'Tgt'].sum()
-                ind_total_R = df.loc[df['Team'] == player_team, 'Rec'].sum()
-                ind_total_RY = df.loc[df['Team'] == player_team, 'RecYds'].sum()
-                ind_total_RT = df.loc[df['Team'] == player_team, 'RecTD'].sum()
-                ind_total_Ru = df.loc[df['Team'] == player_team, 'RushAtt'].sum()
-                ind_total_RuY = df.loc[df['Team'] == player_team, 'RushYds'].sum()
-                ind_total_RuT = df.loc[df['Team'] == player_team, 'RushTD'].sum()
-
-                total_ind_pass_att += ind_total_PA
-                total_ind_pass_yards += ind_total_PY
-                total_ind_pass_td += ind_total_PT
-                total_ind_int += ind_total_int
-                total_ind_targets += ind_total_T
-                total_ind_rec += ind_total_R
-                total_ind_rec_yards += ind_total_RY
-                total_ind_rec_td += ind_total_RT
-                total_ind_rush_att += ind_total_Ru
-                total_ind_rush_yards += ind_total_RuY
-                total_ind_rush_td += ind_total_RuT
-
-        # Save result
-        totals.append({'Player': player, 'Pos.': player_pos, 'Team': player_team, 'TeamTotalPassAtt': total_ind_pass_att, 'TeamTotalPassYds': total_ind_pass_yards, 'TeamTotalPassTD': total_ind_pass_td, 'TeamTotalInt': total_ind_int, 'TeamTotalTgt': total_ind_targets , 'TeamTotalRec': total_ind_rec, 'TeamTotalRecYds': total_ind_rec_yards, 'TeamTotalRecTD': total_ind_rec_td, 'TeamTotalRushAtt': total_ind_rush_att, 'TeamTotalRushYds': total_ind_rush_yards, 'TeamTotalRushTD': total_ind_rush_td})
-    
-
-    # Create the final result DataFrame
-    IndividualTotals = pd.DataFrame(totals)
-    return IndividualTotals
-
-
-def usefulstats(dflist, totalstats, individualtotals):
-    if not isinstance(dflist, list):
-        raise TypeError("Expected a List of dataframes Files")
-    
-    for file in dflist:
-        if not isinstance(file, pd.DataFrame):
-            raise TypeError(f"List should contain strings of dataframes. Got {type(file)}: {file}")
-        
-    
-    # Set up Useful Stats Dataframe columns
-    Usefulcolumns = ['Player', 'Team', 'Pos.', 'G', 'PassAtt', 'PassAttStDev', 'Cmp', 'IndComp%', 'CompStDev', 'TeamComp%', 'PassYds', 'PassYdsStDev', 'PassYds%', 'PassTD', 'PassTDStDev', 'PassTD%', 'Int', 'IntStDev', 'Int%', 'Tgt', 'TgtStDev','Rec', 'IndCatch%', 'CatStDev', 'TmCatch%', 'RecYds', 'RecYdsStDev', 'RecYds%', 'RecTD', 'RecTDStDev', 'RecTD%', 'RushAtt', 'RushStDev', 'Rush%', 'RushYds', 'RushYdsStDev', 'RushYds%', 'RushTD', 'RushTDStDev', 'RushTD%', ]
-    Useful = pd.DataFrame(columns=Usefulcolumns)
-
-    
-    # Pre-fill columns from Total_Stats if they exist
-    for col in Useful.columns:
-        if col in totalstats.columns:
-            Useful[col] = totalstats[col]
-
-
-    # Initialize containers for computed values
-    stat_fields = ['PassAtt', 'Cmp', 'PassYds', 'PassTD', 'Int', 'Tgt', 'Rec', 'RecYds', 'RecTD', 'RushAtt', 'RushYds', 'RushTD']
-
-    # Create per-player stat collections
-    player_stats = defaultdict(lambda: defaultdict(list))
-    player_games_played = defaultdict(int)
-
-    # Precompute all stats from all DataFrames
-    for df in dflist:
-        if 'Player' not in df.columns:
-            continue
-
-        for row in df.itertuples(index=False):
-            player = getattr(row, 'Player')
-
-            player_games_played[player] += 1
-
-            for stat in stat_fields:
-                if hasattr(row, stat):
-                    val = getattr(row, stat)
-                    if pd.notnull(val):
-                        player_stats[player][stat].append(val)
-    Useful['Team'] = Useful['Team'].replace('WAS', 'WSH')
-
-    # Now update Useful efficiently
-    for i, row in Useful.iterrows():
-        player = row['Player']
-        team = row['Team']
-
-        # Games played
-        Useful.at[i, 'G'] = player_games_played.get(player, 0)
-
-        # Standard Deviations
-        for stat in stat_fields:
-            values = player_stats[player].get(stat, [])
-            if len(values) >= 2:
-                stdev = np.std(values, ddof=1)
-            else:
-                stdev = 0
-
-            # Map stat name to your column names in Useful
-            stdev_col_map = {
-                'PassAtt': 'PassAttStDev',
-                'Cmp': 'CompStDev',
-                'PassYds': 'PassYdsStDev',
-                'PassTD': 'PassTDStDev',
-                'Int': 'IntStDev',
-                'Tgt': 'TgtStDev',
-                'Rec': 'CatStDev',
-                'RecYds': 'RecYdsStDev',
-                'RecTD': 'RecTDStDev',
-                'RushAtt': 'RushStDev',
-                'RushYds': 'RushYdsStDev',
-                'RushTD': 'RushTDStDev',
-            }
-
-            if stat in stdev_col_map:
-                Useful.at[i, stdev_col_map[stat]] = stdev
-
-
-    Useful = Useful.set_index('Player')
-    individualtotals = individualtotals.set_index('Player')
-
-    # Update Individual Completion Percentage
-    Useful['IndComp%'] = np.where(Useful['PassAtt'] != 0, (Useful['Cmp'] / Useful['PassAtt']), 0)
-
-    # Update Individual Catch Percentage
-    Useful['IndCatch%'] = np.where(Useful['Tgt'] != 0, (Useful['Rec'] / Useful['Tgt']), 0)
-
-    # Update Team Comp Percentage
-    Useful['TeamComp%'] = np.where(
-        individualtotals['TeamTotalPassAtt'] != 0, (Useful['Cmp'] / individualtotals['TeamTotalPassAtt']), 0)
-
-    # Update Team Pass Yards Percentage
-    Useful['PassYds%'] = np.where(
-        individualtotals['TeamTotalPassYds'] != 0, (Useful['PassYds'] / individualtotals['TeamTotalPassYds']), 0)
-
-    # Update Team Pass TD Percentage
-    Useful['PassTD%'] = np.where(
-        individualtotals['TeamTotalPassTD'] != 0, (Useful['PassTD'] / individualtotals['TeamTotalPassTD']), 0)
-    Useful['PassTD%'] = Useful['PassTD%'].fillna(0)
-
-        # Update Team Int Percentage
-    Useful['Int%'] = np.where(
-        individualtotals['TeamTotalInt'] != 0, (Useful['Int'] / individualtotals['TeamTotalInt']), 0)
-    Useful['Int%'] = Useful['Int%'].fillna(0)
-
-    # Update Team Catch Percentage
-    Useful['TmCatch%'] = np.where(
-        individualtotals['TeamTotalRec'] != 0, (Useful['Rec'] / individualtotals['TeamTotalRec']), 0)
-
-    # Update Team Receiving Yards Percentage
-    Useful['RecYds%'] = np.where(
-        individualtotals['TeamTotalRecYds'] != 0, (Useful['RecYds'] / individualtotals['TeamTotalRecYds']), 0)
-
-    # Update Team Receiving TD Percentage
-    Useful['RecTD%'] = np.where(
-        individualtotals['TeamTotalRecTD'] != 0, (Useful['RecTD'] / individualtotals['TeamTotalRecTD']), 0)
-    Useful['RecTD%'] = Useful['RecTD%'].fillna(0)
-
-    # Update Team Rush Percentage
-    Useful['Rush%'] = np.where(
-        individualtotals['TeamTotalRushAtt'] != 0, (Useful['RushAtt'] / individualtotals['TeamTotalRushAtt']), 0)
-
-    # Update Team Rush Yard Percentage
-    Useful['RushYds%'] = np.where(
-        individualtotals['TeamTotalRushYds'] != 0, (Useful['RushYds'] / individualtotals['TeamTotalRushYds']), 0)
-
-    # Update Team Rush TD Percentage
-    Useful['RushTD%'] = np.where(
-        individualtotals['TeamTotalRushTD'] != 0, (Useful['RushTD'] / individualtotals['TeamTotalRushTD']), 0)
-    Useful['RushTD%'] = Useful['RushTD%'].fillna(0)
-
-    Useful = Useful.reset_index()
-
-    return Useful
-
-
-def get_schedule(schedule, week):
-    """
-    Returns a DataFrame containing Team, Opp, and Week.
-    """
-
-    week = min(week, 18)
-
-    schedule_map = {
-        row[0]: row[week]
-        for row in schedule.itertuples(index=False)
-    }
-
-    schedule_df = pd.DataFrame({
-        'Team': list(schedule_map.keys()),
-        'Opp': list(schedule_map.values())
-    })
-
-    schedule_df['Week'] = week
-
-    return schedule_df
-    
-
+#Preseason Scripts
 def build_depth_chart(df, year, output_dir='CSVs'):
     df = df.copy()
     df['Depth'] = pd.NA
@@ -2784,6 +2361,418 @@ def preseason_prediction_html(dfs):
         # Save to HTML file
         with open(f"Preseason_html/{name}.html", "w", encoding="utf-8") as f:
             f.write(html_script)
+
+
+#NFL Scripts
+def split_df_by_position(df, position_col="Pos."):
+    dfs = {"All": df.copy()}
+
+    for position in df[position_col].dropna().unique():
+        dfs[position] = df[df[position_col] == position].copy()
+
+    return dfs
+
+
+def add_fantasy_points(df):
+    """
+    Add PPR and Standard fantasy points to a player stats DataFrame.
+
+    Scoring:
+        Passing:
+            1 point per 25 passing yards
+            4 points per passing TD
+            -2 points per INT
+
+        Rushing:
+            1 point per 10 rushing yards
+            6 points per rushing TD
+
+        Receiving:
+            1 point per 10 receiving yards
+            6 points per receiving TD
+            PPR: 1 point per reception
+            Standard: 0 points per reception
+    """
+
+    ppr = (
+        (df["PassYds"] / 25)
+        + (df["PassTD"] * 4)
+        - (df["Int"] * 2)
+        + (df["RushYds"] / 10)
+        + (df["RushTD"] * 6)
+        + (df["RecYds"] / 10)
+        + (df["RecTD"] * 6)
+        + df["Rec"]
+    )
+
+    standard = (
+        (df["PassYds"] / 25)
+        + (df["PassTD"] * 4)
+        - (df["Int"] * 2)
+        + (df["RushYds"] / 10)
+        + (df["RushTD"] * 6)
+        + (df["RecYds"] / 10)
+        + (df["RecTD"] * 6)
+    )
+
+    col_idx = df.columns.get_loc("Pos.")
+
+    df.insert(col_idx + 1, "PPR", ppr)
+    df.insert(col_idx + 2, "Std", standard)
+
+    return df
+
+
+#Weekly Prediction Functions
+def get_nfl_week_files(year, folder="CSVs"):
+    files = []
+
+    for filename in os.listdir(folder):
+        if filename.startswith("Week_") and filename.endswith(f"_NFL_{year}.csv"):
+            files.append(os.path.join(folder, filename))
+
+    # Sort by week number
+    files.sort(key=lambda x: int(os.path.basename(x).split("_")[1]))
+
+    return files
+
+
+def importstats(csv): #imports CSV's via list and organizes them appropriately
+    Dataframes=[]
+
+    # Stats need to be from Stathead by sorted >0 snaps, pass attempts, rush attempts, targets
+    
+    if not isinstance(csv, list):
+        raise TypeError("Expected a List of CSV Files")
+    
+    for file in csv:
+        if not isinstance(file, str):
+            raise TypeError(f"List should contain strings of CSV file names. Got {type(file)}: {file}")
+        if not file.lower().endswith('.csv'):
+            raise ValueError(f"File is not a CSV file: {file}")
+        if not os.path.exists(file):
+            raise ValueError(f"File not found: {file}")
+
+    for ele in csv:
+        importer = pd.read_csv(ele, quotechar="'")
+        Dataframes.append(importer)
+    for i, df in enumerate(Dataframes):
+        df.columns = df.columns.str.replace('"', '', regex=False)
+        df = df.drop(['Rk', 'Day', 'Date', 'Unnamed: 12', 'Opp', 'Result', 'Att', 'Att.1', 'Tgt', 'G#', 'Week','OffSnp'], axis=1)
+        df = df.rename(columns={'1D': 'Rush1D', '1D.1': 'Rec1D', 'OffSnp.1': 'OffSnp', 'Att.2': 'PassAtt','TD': 'PassTD', 'Yds': 'PassYds', 'Y/A': 'PassY/A', 'Yds.1': 'SackYds', 'Succ%': 'PassSucc%', 'Att.3': 'RushAtt','TD.1': 'RushTD', 'Yds.2': 'RushYds', 'Y/A/1': 'RushY/A', 'Succ%.1': 'RushSucc%', 'Tgt.1': 'Tgt', 'Yds.3': 'RecYds', 'TD.2': 'RecTD', 'Succ%.2': 'RecSucc%'})
+
+        Dataframes[i] = df
+
+
+    return Dataframes
+
+
+def schedulemaker(csv):
+    if not isinstance(csv, str):
+        raise TypeError(f"Input should be a CSV path to file name as a string. Got {type(csv)}: {csv}")
+    if not csv.lower().endswith('.csv'):
+        raise ValueError(f"File is not a CSV file: {csv}")
+    if not os.path.exists(csv):
+        raise ValueError(f"File not found: {csv}")
+
+    # Get Schedule Grid from YEAR NFL Season Schedule Grid ESPN website
+    # https://www.espn.com/nfl/schedulegrid
+    
+    # NFL Schedule
+    Schedule = pd.read_csv(csv)
+    Schedule = Schedule.map(lambda x: x.replace('@', '') if isinstance(x, str) else x)
+
+    #Conform to Stathead Labels
+    Schedule = Schedule.map(lambda x: x.replace('GB', 'GNB') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('KC', 'KAN') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('LV', 'LVR') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('NO', 'NOR') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('NE', 'NWE') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('SF', 'SFO') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('TB', 'TAM') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('WAS', 'WSH') if isinstance(x, str) else x)
+
+    return Schedule
+
+
+def totalstatcombiner(dflist):
+    Combined = pd.DataFrame()
+    Total_Stats = pd.DataFrame()
+    if not isinstance(dflist, list):
+        raise TypeError("Expected a List of dataframes Files")
+    
+    for file in dflist:
+        if not isinstance(file, pd.DataFrame):
+            raise TypeError(f"List should contain strings of dataframes. Got {type(file)}: {file}")
+
+    Combined = pd.concat(dflist, ignore_index=True)
+    latest_rows = Combined.groupby("Player").last().reset_index()
+    latest_col = latest_rows[["Player", "Team"]]
+    Filtered = Combined.merge(latest_col, on=["Player", "Team"], how="inner")
+    Numeric = Filtered.groupby("Player", as_index=False).sum(numeric_only=True)
+    NonNumeric = latest_rows.drop(columns=Numeric.columns[1:], errors="ignore")
+    Total_Stats = Numeric.merge(NonNumeric, on="Player")
+
+    #Combined = pd.concat(dflist, ignore_index=True)
+    #Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).sum(numeric_only=True)
+    #Non_Numeric_Part = Combined.groupby('Player', as_index=False).first(numeric_only=False).drop(columns=Numeric_Part.columns[1:])
+    #Non_Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).agg({'Team': 'last'})
+    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on='Player')
+    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on=['Player', 'Team'], how='left')
+
+    return Total_Stats
+
+
+def individualtotals(dflist):
+    
+    if not isinstance(dflist, list):
+        raise TypeError("Expected a List of dataframes Files")
+
+    # Collect totals ONLY for games the player played in
+
+    # Initialize a list to collect results
+    totals = []
+    #teamtotals = []
+
+    # Name of the column with player names
+    name_col = "Player"  
+
+    # Use a set to collect unique names
+    unique_names = set()
+
+    for df in dflist:
+        unique_names.update(df[name_col].dropna().unique())
+
+        
+
+    # Convert back to list if needed
+    unique_names_list = list(unique_names)
+
+    # Loop through each player in unique_names_list
+    for player in unique_names_list:
+        player_pos = None
+
+        total_ind_pass_att = 0  
+        total_ind_pass_yards = 0
+        total_ind_pass_td = 0
+        total_ind_int = 0
+        total_ind_targets = 0
+        total_ind_rec = 0
+        total_ind_rec_yards = 0
+        total_ind_rec_td = 0
+        total_ind_rush_att = 0
+        total_ind_rush_yards = 0
+        total_ind_rush_td = 0
+
+        ind_total_PA = 0
+        ind_total_PY = 0
+        ind_total_PT = 0
+        ind_total_int = 0
+        ind_total_T = 0
+        ind_total_R = 0
+        ind_total_RY = 0
+        ind_total_RT = 0
+        ind_total_Ru = 0
+        ind_total_RuY = 0
+        ind_total_RuT = 0
+        
+        for df in dflist:
+            if player in df['Player'].values:
+                # Get the player's team (assumes 1 team per player per df)
+                player_team = df.loc[df['Player'] == player, 'Team'].iloc[0]
+                player_pos = df.loc[df['Player'] == player, 'Pos.'].iloc[0]
+
+                ind_total_PA = df.loc[df['Team'] == player_team, 'PassAtt'].sum()
+                ind_total_PY = df.loc[df['Team'] == player_team, 'PassYds'].sum()
+                ind_total_PT = df.loc[df['Team'] == player_team, 'PassTD'].sum()
+                ind_total_int = df.loc[df['Team'] == player_team, 'Int'].sum()
+                ind_total_T = df.loc[df['Team'] == player_team, 'Tgt'].sum()
+                ind_total_R = df.loc[df['Team'] == player_team, 'Rec'].sum()
+                ind_total_RY = df.loc[df['Team'] == player_team, 'RecYds'].sum()
+                ind_total_RT = df.loc[df['Team'] == player_team, 'RecTD'].sum()
+                ind_total_Ru = df.loc[df['Team'] == player_team, 'RushAtt'].sum()
+                ind_total_RuY = df.loc[df['Team'] == player_team, 'RushYds'].sum()
+                ind_total_RuT = df.loc[df['Team'] == player_team, 'RushTD'].sum()
+
+                total_ind_pass_att += ind_total_PA
+                total_ind_pass_yards += ind_total_PY
+                total_ind_pass_td += ind_total_PT
+                total_ind_int += ind_total_int
+                total_ind_targets += ind_total_T
+                total_ind_rec += ind_total_R
+                total_ind_rec_yards += ind_total_RY
+                total_ind_rec_td += ind_total_RT
+                total_ind_rush_att += ind_total_Ru
+                total_ind_rush_yards += ind_total_RuY
+                total_ind_rush_td += ind_total_RuT
+
+        # Save result
+        totals.append({'Player': player, 'Pos.': player_pos, 'Team': player_team, 'TeamTotalPassAtt': total_ind_pass_att, 'TeamTotalPassYds': total_ind_pass_yards, 'TeamTotalPassTD': total_ind_pass_td, 'TeamTotalInt': total_ind_int, 'TeamTotalTgt': total_ind_targets , 'TeamTotalRec': total_ind_rec, 'TeamTotalRecYds': total_ind_rec_yards, 'TeamTotalRecTD': total_ind_rec_td, 'TeamTotalRushAtt': total_ind_rush_att, 'TeamTotalRushYds': total_ind_rush_yards, 'TeamTotalRushTD': total_ind_rush_td})
+    
+
+    # Create the final result DataFrame
+    IndividualTotals = pd.DataFrame(totals)
+    return IndividualTotals
+
+
+def usefulstats(dflist, totalstats, individualtotals):
+    if not isinstance(dflist, list):
+        raise TypeError("Expected a List of dataframes Files")
+    
+    for file in dflist:
+        if not isinstance(file, pd.DataFrame):
+            raise TypeError(f"List should contain strings of dataframes. Got {type(file)}: {file}")
+        
+    
+    # Set up Useful Stats Dataframe columns
+    Usefulcolumns = ['Player', 'Team', 'Pos.', 'G', 'PassAtt', 'PassAttStDev', 'Cmp', 'IndComp%', 'CompStDev', 'TeamComp%', 'PassYds', 'PassYdsStDev', 'PassYds%', 'PassTD', 'PassTDStDev', 'PassTD%', 'Int', 'IntStDev', 'Int%', 'Tgt', 'TgtStDev','Rec', 'IndCatch%', 'CatStDev', 'TmCatch%', 'RecYds', 'RecYdsStDev', 'RecYds%', 'RecTD', 'RecTDStDev', 'RecTD%', 'RushAtt', 'RushStDev', 'Rush%', 'RushYds', 'RushYdsStDev', 'RushYds%', 'RushTD', 'RushTDStDev', 'RushTD%', ]
+    Useful = pd.DataFrame(columns=Usefulcolumns)
+
+    
+    # Pre-fill columns from Total_Stats if they exist
+    for col in Useful.columns:
+        if col in totalstats.columns:
+            Useful[col] = totalstats[col]
+
+
+    # Initialize containers for computed values
+    stat_fields = ['PassAtt', 'Cmp', 'PassYds', 'PassTD', 'Int', 'Tgt', 'Rec', 'RecYds', 'RecTD', 'RushAtt', 'RushYds', 'RushTD']
+
+    # Create per-player stat collections
+    player_stats = defaultdict(lambda: defaultdict(list))
+    player_games_played = defaultdict(int)
+
+    # Precompute all stats from all DataFrames
+    for df in dflist:
+        if 'Player' not in df.columns:
+            continue
+
+        for row in df.itertuples(index=False):
+            player = getattr(row, 'Player')
+
+            player_games_played[player] += 1
+
+            for stat in stat_fields:
+                if hasattr(row, stat):
+                    val = getattr(row, stat)
+                    if pd.notnull(val):
+                        player_stats[player][stat].append(val)
+    Useful['Team'] = Useful['Team'].replace('WAS', 'WSH')
+
+    # Now update Useful efficiently
+    for i, row in Useful.iterrows():
+        player = row['Player']
+        team = row['Team']
+
+        # Games played
+        Useful.at[i, 'G'] = player_games_played.get(player, 0)
+
+        # Standard Deviations
+        for stat in stat_fields:
+            values = player_stats[player].get(stat, [])
+            if len(values) >= 2:
+                stdev = np.std(values, ddof=1)
+            else:
+                stdev = 0
+
+            # Map stat name to your column names in Useful
+            stdev_col_map = {
+                'PassAtt': 'PassAttStDev',
+                'Cmp': 'CompStDev',
+                'PassYds': 'PassYdsStDev',
+                'PassTD': 'PassTDStDev',
+                'Int': 'IntStDev',
+                'Tgt': 'TgtStDev',
+                'Rec': 'CatStDev',
+                'RecYds': 'RecYdsStDev',
+                'RecTD': 'RecTDStDev',
+                'RushAtt': 'RushStDev',
+                'RushYds': 'RushYdsStDev',
+                'RushTD': 'RushTDStDev',
+            }
+
+            if stat in stdev_col_map:
+                Useful.at[i, stdev_col_map[stat]] = stdev
+
+
+    Useful = Useful.set_index('Player')
+    individualtotals = individualtotals.set_index('Player')
+
+    # Update Individual Completion Percentage
+    Useful['IndComp%'] = np.where(Useful['PassAtt'] != 0, (Useful['Cmp'] / Useful['PassAtt']), 0)
+
+    # Update Individual Catch Percentage
+    Useful['IndCatch%'] = np.where(Useful['Tgt'] != 0, (Useful['Rec'] / Useful['Tgt']), 0)
+
+    # Update Team Comp Percentage
+    Useful['TeamComp%'] = np.where(
+        individualtotals['TeamTotalPassAtt'] != 0, (Useful['Cmp'] / individualtotals['TeamTotalPassAtt']), 0)
+
+    # Update Team Pass Yards Percentage
+    Useful['PassYds%'] = np.where(
+        individualtotals['TeamTotalPassYds'] != 0, (Useful['PassYds'] / individualtotals['TeamTotalPassYds']), 0)
+
+    # Update Team Pass TD Percentage
+    Useful['PassTD%'] = np.where(
+        individualtotals['TeamTotalPassTD'] != 0, (Useful['PassTD'] / individualtotals['TeamTotalPassTD']), 0)
+    Useful['PassTD%'] = Useful['PassTD%'].fillna(0)
+
+        # Update Team Int Percentage
+    Useful['Int%'] = np.where(
+        individualtotals['TeamTotalInt'] != 0, (Useful['Int'] / individualtotals['TeamTotalInt']), 0)
+    Useful['Int%'] = Useful['Int%'].fillna(0)
+
+    # Update Team Catch Percentage
+    Useful['TmCatch%'] = np.where(
+        individualtotals['TeamTotalRec'] != 0, (Useful['Rec'] / individualtotals['TeamTotalRec']), 0)
+
+    # Update Team Receiving Yards Percentage
+    Useful['RecYds%'] = np.where(
+        individualtotals['TeamTotalRecYds'] != 0, (Useful['RecYds'] / individualtotals['TeamTotalRecYds']), 0)
+
+    # Update Team Receiving TD Percentage
+    Useful['RecTD%'] = np.where(
+        individualtotals['TeamTotalRecTD'] != 0, (Useful['RecTD'] / individualtotals['TeamTotalRecTD']), 0)
+    Useful['RecTD%'] = Useful['RecTD%'].fillna(0)
+
+    # Update Team Rush Percentage
+    Useful['Rush%'] = np.where(
+        individualtotals['TeamTotalRushAtt'] != 0, (Useful['RushAtt'] / individualtotals['TeamTotalRushAtt']), 0)
+
+    # Update Team Rush Yard Percentage
+    Useful['RushYds%'] = np.where(
+        individualtotals['TeamTotalRushYds'] != 0, (Useful['RushYds'] / individualtotals['TeamTotalRushYds']), 0)
+
+    # Update Team Rush TD Percentage
+    Useful['RushTD%'] = np.where(
+        individualtotals['TeamTotalRushTD'] != 0, (Useful['RushTD'] / individualtotals['TeamTotalRushTD']), 0)
+    Useful['RushTD%'] = Useful['RushTD%'].fillna(0)
+
+    Useful = Useful.reset_index()
+
+    return Useful
+
+
+def get_schedule(schedule, week):
+    """
+    Returns a DataFrame containing Team, Opp, and Week.
+    """
+
+    week = min(week, 18)
+
+    schedule_map = {
+        row[0]: row[week]
+        for row in schedule.itertuples(index=False)
+    }
+
+    schedule_df = pd.DataFrame({
+        'Team': list(schedule_map.keys()),
+        'Opp': list(schedule_map.values())
+    })
+
+    schedule_df['Week'] = week
+
+    return schedule_df
         
 
 def teamtotals(dflist, schedule):
@@ -2874,15 +2863,6 @@ def apply_corrections(TeamTotals, dflist):
             TeamTotals.loc[row_index, column] = correction
         TeamTotals[column + 'StDev'] = TeamTotals[column].std()
     return TeamTotals
-
-
-def calculate_offense(TeamTotals):
-    OffenseTotals = TeamTotals[['Team']].copy()
-    OffenseTotals['OffYds+'] = TeamTotals['PassYdsAAV'] + TeamTotals['RushYdsAAV']
-    OffenseTotals['OffYds+'] = (OffenseTotals['OffYds+'] / OffenseTotals['OffYds+'].mean() -1).round(2)
-    OffenseTotals['OffTD+'] = TeamTotals['PassTDAAV'] + TeamTotals['RushTDAAV']
-    OffenseTotals['OffTD+'] = (OffenseTotals['OffTD+'] / OffenseTotals['OffTD+'].mean() -1).round(2)
-    return OffenseTotals
 
 
 def weeklySuperFlexdataframe(useful, teamtotals): 
@@ -3023,7 +3003,7 @@ def injuryremovalweekly(superflex, remove_doubtful=False):
     session.headers.update(headers)
 
     response = session.get(ir_url, timeout=30)
-    print("IR Status:", response.status_code)
+    #print("IR Status:", response.status_code)
     soup = BeautifulSoup(response.text, "html.parser")
     IR_Players = []
     valid_positions = ['QB', 'RB', 'WR', 'TE']
@@ -3044,12 +3024,12 @@ def injuryremovalweekly(superflex, remove_doubtful=False):
             IR_Players.append(name)
 
     IR_Players = list(set(IR_Players))
-    print("IR Skill Players:", len(IR_Players))
+    #print("IR Skill Players:", len(IR_Players))
     #print("Puka found:", 'Puka Nacua' in IR_Players)
     #print("IR Players:", sorted(IR_Players))
 
     response = session.get(practice_url, timeout=30)
-    print("Practice Status:", response.status_code)
+    #print("Practice Status:", response.status_code)
     soup = BeautifulSoup(response.text, "html.parser")
     Practice_Players = []
 
@@ -3077,8 +3057,8 @@ def injuryremovalweekly(superflex, remove_doubtful=False):
     Practice_Players = list(set(Practice_Players))
     IR_Players = list(set(IR_Players + Practice_Players))
 
-    print("Practice Report Players:", len(Practice_Players))
-    print("Total Players Being Removed:", len(IR_Players))
+    #print("Practice Report Players:", len(Practice_Players))
+    #print("Total Players Being Removed:", len(IR_Players))
     #print("Players being removed:", sorted(IR_Players))
 
     IR_Players_Normalized = [player.lower().strip() for player in IR_Players]
@@ -3467,75 +3447,448 @@ def weeklyhtml(alldataframes, week):
             f.write(html_script)
 
 
-def injuryremovalros(ros):
-    #Erasing Injured Players from DataFrames using ESPN
+#Weekly Game Score Predictions
+def get_nfl_scores_files(year, folder="CSVs"):
+    files = []
 
-    # URL of the website you want to scrape
-    url = 'https://www.espn.com/nfl/injuries'
+    for filename in os.listdir(folder):
+        if filename.startswith("Week_") and filename.endswith(f"_Scores_{year}.csv"):
+            files.append(os.path.join(folder, filename))
 
-    # Send an HTTP GET request to the URL
+    # Sort by week number
+    files.sort(key=lambda x: int(os.path.basename(x).split("_")[1]))
+
+    return files
+
+
+def teamwinnerschedule(csv, week):
+    if not isinstance(csv, str):
+        raise TypeError(f"Input should be a CSV path to file name as a string. Got {type(csv)}: {csv}")
+    if not csv.lower().endswith('.csv'):
+        raise ValueError(f"File is not a CSV file: {csv}")
+    if not os.path.exists(csv):
+        raise ValueError(f"File not found: {csv}")
+    
+    #NFL Schedule
+    Schedule = pd.read_csv(csv)
+    #Schedule = Schedule.map(lambda x: x.replace('@', '') if isinstance(x, str) else x)
+
+    #Conform to Stathead Labels
+    Schedule = Schedule.map(lambda x: x.replace('GB', 'GNB') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('KC', 'KAN') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('LV', 'LVR') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('NO', 'NOR') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('NE', 'NWE') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('SF', 'SFO') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('TB', 'TAM') if isinstance(x, str) else x)
+    Schedule = Schedule.map(lambda x: x.replace('WSH', 'WAS') if isinstance(x, str) else x)
+
+
+    Week = 'W' + str(week)
+    Schedule = Schedule[~Schedule[Week].str.contains("@", na=False)]
+    Schedule = Schedule[~Schedule[Week].str.contains('BYE',na=False)]
+    Schedule = Schedule[['Team', Week]]
+    Schedule = Schedule.rename(columns={Week: "Opp"})
+
+    return Schedule
+
+
+def weeklyteamwinner(csv):
+    Dataframes=[]
+
+    if not isinstance(csv, list):
+        raise TypeError("Expected a List of CSV Files")
+    
+    for file in csv:
+        if not isinstance(file, str):
+            raise TypeError(f"List should contain strings of CSV file names. Got {type(file)}: {file}")
+        if not file.lower().endswith('.csv'):
+            raise ValueError(f"File is not a CSV file: {file}")
+        if not os.path.exists(file):
+            raise ValueError(f"File not found: {file}")
+
+    for ele in csv:
+        importer = pd.read_csv(ele, quotechar="'")
+        Dataframes.append(importer)
+    for i, df in enumerate(Dataframes):
+        df.columns = df.columns.str.replace('"', '', regex=False)
+        df['Rk'] = df['Rk'].str.replace('"', '', regex=False)
+        df = df.drop(['Rk', 'Day', 'Date', 'Result', 'Pts.1', 'PtsO.1', 'PtDif', 'PC', 'G#', 'Unnamed: 8', 'Opp'], axis=1)
+        #df = df.rename(columns={'Unnamed: 8': 'HomeField'})
+
+        Dataframes[i] = df
+
+
+    return Dataframes
+
+
+def teamuseful(dflist, week, schedule):
+
+    # Pre-map Opponents for quick lookup
+    schedule_map = {row[0]: row[week] for row in schedule.itertuples(index=False)}
+
+    # Initialize containers for computed values
+    stat_fields = ['Pts', 'PtsO']
+
+    # Create per-player stat collections
+    team_stats = defaultdict(lambda: defaultdict(list))
+    team_games_played = defaultdict(int)
+
+    # Add Useful DataFrame
+    Useful = pd.DataFrame(columns=dflist[0].columns)
+    Useful['Team'] = dflist[0]['Team']
+    #Useful['Team'] = homefield['Team']
+    #Useful['Opp'] = homefield['Opp']
+
+
+    for df in dflist:
+        if 'Team' not in df.columns:
+            continue
+
+        for row in df.itertuples(index=False):
+            team = getattr(row, 'Team')
+
+            team_games_played[team] += 1
+
+            for stat in stat_fields:
+                if hasattr(row, stat):
+                    val = getattr(row, stat)
+                    if pd.notnull(val):
+                        team_stats[team][stat].append(val)
+
+    # Now update Useful efficiently
+    for i, row in Useful.iterrows():
+        team = row['Team']
+
+        # Opponent from map
+        Useful.at[i, 'Opp'] = schedule_map.get(team, None)
+
+        # Games played
+        Useful.at[i, 'G'] = team_games_played.get(team, 0)
+
+
+        # Standard Deviations
+        for stat in stat_fields:
+            values = team_stats[team].get(stat, [])
+            ave = np.mean(values) if len(values) > 0 else 0
+            if len(values) >= 2:
+                stdev = np.std(values, ddof=1)
+            else:
+                stdev = 0
+                
+
+            # Map stat name to your column names in Useful
+            stdev_col_map = {
+                'Pts': 'PtsDev',
+                'PtsO': 'PtsODev',
+            }
+
+            Useful.at[i,stat] = ave
+
+            if stat in stdev_col_map:
+                Useful.at[i, stdev_col_map[stat]] = stdev
+
+            
+            
+    # Update Team Averages
+    Useful['Week'] = week
+    Useful['Pts'] = pd.to_numeric(Useful['Pts']).round(1)#.astype(str)
+    Useful['PtsO'] = pd.to_numeric(Useful['PtsO']).round(1)#.astype(str)
+    Useful['PtsDev'] = pd.to_numeric(Useful['PtsDev']).round(2)#.astype(str)
+    Useful['PtsODev'] = pd.to_numeric(Useful['PtsODev']).round(2)#.astype(str) 
+
+
+
+
+    return Useful
+
+
+def teammc(useful,homefield):
+    #Simulate 10,000 games and average for predictions
+    n_simulations = 10000
+    opp_stats = useful.set_index('Team').to_dict('index')
+
+    statcolumns = ['Team', 'Opp', 'Winner', 'Points For', 'Points Against', 'Total', 'Home Spread']
+    FinalScores = pd.DataFrame(columns=statcolumns)
+
+    #Populate Superflex with Player names
+    FinalScores['Team'] = useful['Team']
+    FinalScores['Opp'] = useful['Opp']
+
+    Points_For = []
+    Simulations = []
+
+
+    ave = useful['PtsO'].mean()
+    avestd = useful['PtsODev'].mean()
+
+    for i, row in useful.iterrows():
+        opp = row['Opp']
+        rand1 = np.random.uniform(-1, 1, n_simulations)
+        rand2 = np.random.uniform(-1, 1, n_simulations)
+        rand3 = np.random.uniform(-1, 1, n_simulations)
+
+        if opp == 'BYE':
+            defense = np.zeros(n_simulations)
+            points_for = np.zeros(n_simulations)
+
+        else:
+            defense = opp_stats[opp]['PtsO'] + opp_stats[opp]['PtsODev']*rand1
+            defense_deviation = ave + avestd * rand2
+            defense_over_average = defense - defense_deviation
+            offense = row['Pts'] + row['PtsDev'] * rand3
+            homefield_adv = 2.5 #detemine team specific homefield advantage later
+            if row['Team'] in homefield["Team"].values:
+                points_for = offense + homefield_adv + defense_over_average 
+            else:
+                points_for = offense + defense_over_average
+
+
+        Points_For.append(points_for.mean().round())
+        Simulations.append(points_for)
+
+    FinalScores['Points For'] = Points_For
+
+    HomeScores = FinalScores[FinalScores["Team"].isin(homefield["Team"])]
+    AwayScores = FinalScores[~FinalScores["Team"].isin(homefield["Team"])]
+    FinalScores = HomeScores
+
+    points_map = AwayScores.set_index("Team")["Points For"]
+    FinalScores["Points Against"] = FinalScores["Opp"].map(points_map)
+
+    FinalScores['Total'] = pd.to_numeric(FinalScores['Points For']) + pd.to_numeric(FinalScores['Points Against'])
+    FinalScores['Home Spread'] = -pd.to_numeric(FinalScores['Points For']) + pd.to_numeric(FinalScores['Points Against'])
+
+    FinalScores['Winner'] = np.where(FinalScores['Points For'] > FinalScores['Points Against'], FinalScores['Team'], np.where(FinalScores['Points For'] < FinalScores['Points Against'], FinalScores['Opp'], FinalScores['Team']))    
+    
+    FinalScores = FinalScores.rename(columns={"Team": "Home"})
+    FinalScores = FinalScores.rename(columns={"Opp": "Away"})
+    FinalScores = FinalScores.rename(columns={"Points For": "Home Score"})
+    FinalScores = FinalScores.rename(columns={"Points Against": "Away Score"})
+
+    FinalScores['Rank'] = range(1, len(FinalScores) + 1)
+
+    cols = ['Rank'] + [col for col in FinalScores.columns if col != 'Rank']
+    FinalScores = FinalScores[cols]
+
+    return FinalScores
+
+
+def teampredictionshtml(finalscores, week):
+    html_string = finalscores.to_html(classes='display', index=False).replace('class="dataframe display"', 'class="display"')
+
+        # Full HTML file with sorting and ALL rows shown
+    html_script = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <title> Game Predictions </title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="icon" type="image/png" sizes="96x96" href="/WebProjects/images/favicon-96x96.png" />
+        <link rel="icon" type="image/svg+xml" href="/WebProjects/images/favicon.svg" />
+        <link rel="shortcut icon" href="/WebProjects/images/favicon.ico" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/WebProjects/images/apple-touch-icon.png" />
+        <meta name="apple-mobile-web-app-title" content="MyWebSit" />
+        <link rel="manifest" href="/WebProjects/images/site.webmanifest" />
+
+        <link rel="stylesheet" href="/WebProjects/style.css">
+
+
+        </head>
+        <body>
+
+        <div class="topnav">
+        <a href="/WebProjects/index.html">Home</a>
+            <div class="dropdown">
+            <button class="dropbtn active">Football
+                <i class="fa fa-caret-down"></i>
+            </button>
+            <div class="dropdown-content">
+                <a href="/WebProjects/WeeklyPred_html/SuperFlex.html">Weekly Predictions</a>
+                <a href="/WebProjects/ROS_html/Rest Of Season.html">Rest of Season Predictions</a>
+                <a href="/WebProjects/WeeklyScores_html/Weekly Game Predictions.html">Weekly Game Predictions</a>
+                <a href="/WebProjects/Dominance_html/QBDom.html">Offensive Focus</a>
+                <a href="/WebProjects/Preseason_html/All.html">Preseason Predictions</a>
+            </div>
+            </div>
+            <div class="dropdown">
+            <button class="dropbtn">Baseball
+                <i class="fa fa-caret-down"></i>
+            </button>
+            <div class="dropdown-content">
+                <a href="/WebProjects/PreseasonMLBHittingPredictions.html">MLB Preseason Hitting Predictions</a>
+                <a href="/WebProjects/PreseasonMLBPitchingPredictions.html">MLB Preseason Pitching Predictions</a>
+            </div>
+            </div>
+        <a href="/WebProjects/Fitness_html/fitness.html">Fitness</a>
+        <a href="/WebProjects/about.html">About</a>
+        </div>
+        
+
+        <img src="/WebProjects/images/Banner_Logo.png" alt="Header Image" class="header-img">
+
+        <h1>Week {week} Predictions</h1>
+
+        <div class="topnav">
+        <input type="text" id="searchBar" placeholder="Search...">
+        </div>
+
+
+
+
+
+
+        {html_string}
+
+        <script>
+        function getCellValue(row, index) {{
+            return row.cells[index].textContent.trim();
+        }}
+
+        function comparer(index, asc) {{
+            return function(a, b) {{
+            const v1 = getCellValue(a, index);
+            const v2 = getCellValue(b, index);
+
+            const num1 = parseFloat(v1);
+            const num2 = parseFloat(v2);
+            const bothNumbers = !isNaN(num1) && !isNaN(num2);
+
+            if (bothNumbers) {{
+                return asc ? num1 - num2 : num2 - num1;
+            }} else {{
+                return asc ? v1.localeCompare(v2) : v2.localeCompare(v1);
+            }}
+            }};
+        }}
+
+        document.addEventListener("DOMContentLoaded", function () {{
+            document.querySelectorAll("th").forEach(function (th, index) {{
+            let ascending = true;
+            if (index === 0) return;
+            th.addEventListener("click", function () {{
+                const table = th.closest("table");
+                const tbody = table.querySelector("tbody");
+                const rows = Array.from(tbody.querySelectorAll("tr"));
+                rows.sort(comparer(index, ascending));
+                //rows.forEach(row => tbody.appendChild(row));
+                rows.forEach((row, i) => {{
+                    row.cells[0].textContent = i + 1; // Reset Rank to match new row position
+                    tbody.appendChild(row);
+                }});
+                ascending = !ascending;
+            }});
+            }});
+        }});
+        </script>
+
+        
+
+        <script>
+        const searchBar = document.getElementById('searchBar');
+        const table = document.querySelector('table');
+        const rows = table.getElementsByTagName('tr');
+
+        searchBar.addEventListener('keyup', function () {{
+            const searchText = searchBar.value.toLowerCase();
+
+            for (let i = 1; i < rows.length; i++) {{
+            const row = rows[i];
+            const rowText = row.textContent.toLowerCase();
+            row.style.display = rowText.includes(searchText) ? '' : 'none';
+            }}
+        }});
+        </script>
+
+        
+
+        </body>
+        </html>
+        """
+
+    # Save to HTML file
+    with open(f"WeeklyScores_html/Weekly Game Predictions.html", "w", encoding="utf-8") as f:
+        f.write(html_script)
+
+
+#Rest of Season Predictions
+def injuryremovalros(ros, remove_doubtful=False):
+    ir_url = 'https://www.sharpfootballanalysis.com/analysis/nfl-injury-report-ir-tracker/'
+    practice_url = 'https://www.sharpfootballanalysis.com/betting/nfl-injury-report-this-week-all-32-teams/'
+
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36',
-        'Referer': 'https://www.google.com/',  # optional, but can help
-        'Accept-Language': 'en-US,en;q=0.9',
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.sharpfootballanalysis.com/",
+        "Connection": "keep-alive",
     }
 
-    response = requests.get(url, headers=headers)
+    session = requests.Session()
+    session.headers.update(headers)
 
+    response = session.get(ir_url, timeout=30)
+    #print("IR Status:", response.status_code)
     soup = BeautifulSoup(response.text, "html.parser")
+    IR_Players = []
+    valid_positions = ['QB', 'RB', 'WR', 'TE']
 
-    # Get all team name spans
-    team_spans = soup.find_all("span", class_="injuries__teamName")
+    for li in soup.find_all("li"):
+        text = li.get_text(" ", strip=True)
+        parts = text.replace("–", "—").split("—")
+        if len(parts) < 2:
+            continue
+        first_part = parts[0].strip()
+        name = first_part.split(",")[0].strip()
+        positions = []
+        for part in parts:
+            for item in part.split(","):
+                if item.strip().upper() in valid_positions:
+                    positions.append(item.strip().upper())
+        if name and positions:
+            IR_Players.append(name)
 
-    # Get all tables (assumed in same order as teams)
-    tables = soup.find_all("table")
-    hurtplayers = []
-    # Loop through team/table pairs
-    for team_span, table in zip(team_spans, tables):
+    IR_Players = list(set(IR_Players))
+    #print("IR Skill Players:", len(IR_Players))
+    #print("Puka found:", 'Puka Nacua' in IR_Players)
+    #print("IR Players:", sorted(IR_Players))
 
-        # Extract headers
-        headers = [th.get_text(strip=True).lower() for th in table.find_all("th")]
+    response = session.get(practice_url, timeout=30)
+    #print("Practice Status:", response.status_code)
+    soup = BeautifulSoup(response.text, "html.parser")
+    Practice_Players = []
 
-        # Extract rows
-        rows = table.find_all("tr")[1:]  # skip header row
-        for row in rows:
+    for table in soup.find_all("table"):
+        headers = [th.get_text(" ", strip=True).lower() for th in table.find_all("th")]
+        player_index = next((i for i, h in enumerate(headers) if h == "player"), None)
+        position_index = next((i for i, h in enumerate(headers) if h in ['pos', 'position']), None)
+        status_index = next((i for i, h in enumerate(headers) if "game status" in h), None)
+        if player_index is None or position_index is None or status_index is None:
+            continue
+        for row in table.find_all("tr")[1:]:
             cols = row.find_all("td")
-            if len(cols) != len(headers):
-                continue  # skip malformed rows
-            data = {}
-            for i in range(len(headers)):
-                # If it's a link (e.g. player name), get the text
-                link = cols[i].find("a")
-                text = link.get_text(strip=True) if link else cols[i].get_text(strip=True)
-                data[headers[i]] = text
-            hurtplayers.append(data)
+            if len(cols) <= max(player_index, position_index, status_index):
+                continue
+            player = cols[player_index].get_text(" ", strip=True)
+            position = cols[position_index].get_text(" ", strip=True).upper()
+            status = cols[status_index].get_text(" ", strip=True).lower()
+            if position not in valid_positions:
+                continue
+            if status == 'out':
+                Practice_Players.append(player)
+            elif remove_doubtful and status == 'doubtful':
+                Practice_Players.append(player)
 
+    Practice_Players = list(set(Practice_Players))
+    IR_Players = list(set(IR_Players + Practice_Players))
 
-    #List_All_Dataframes = [SuperFlex, Flex, WR, RB, TE, QB]
+    #print("Practice Report Players:", len(Practice_Players))
+    #print("Total Players Being Removed:", len(IR_Players))
+    #print("Players being removed:", sorted(IR_Players))
 
-    IR_Players = [
-        player['name']
-        for player in hurtplayers
-        if player.get('status') in ['Injured Reserve']
-    ]
-
-
-    #print(IR_Players)
-
-    #ros.loc[ros['Player'].isin(IR_Players), ros.columns.difference(['Player', 'Team', 'Rank', 'Pos.'])] = 0
-    ros.loc[ros['Player'].isin(IR_Players), [c for c in ros.columns if c not in ['Player', 'Team', 'Rank', 'Pos.']]] = 0
-    
-    #print(ros[ros['Player'] == 'Austin Ekeler'])
-    
-    
-    #print(ros[ros['Player'].isin(IR_Players)])
-    #Useful = useful[~useful['Player'].isin(IR_Players)]
-    #SuperFlex = SuperFlex[~SuperFlex['Player'].isin(IR_Players)]
-    #Flex = Flex[~Flex['Player'].isin(IR_Players)]
-    #WR = WR[~WR['Player'].isin(IR_Players)]
-    #RB = RB[~RB['Player'].isin(IR_Players)]
-    #TE = TE[~TE['Player'].isin(IR_Players)]
-    #QB = QB[~QB['Player'].isin(IR_Players)]
+    IR_Players_Normalized = [player.lower().strip() for player in IR_Players]
+    ros = ros[~ros['Player'].str.lower().str.strip().isin(IR_Players_Normalized)]
 
     return ros
 
@@ -3915,355 +4268,14 @@ def roshtml(alldataframes):
             f.write(html_script)
 
 
-def teamwinnerschedule(csv, week):
-    if not isinstance(csv, str):
-        raise TypeError(f"Input should be a CSV path to file name as a string. Got {type(csv)}: {csv}")
-    if not csv.lower().endswith('.csv'):
-        raise ValueError(f"File is not a CSV file: {csv}")
-    if not os.path.exists(csv):
-        raise ValueError(f"File not found: {csv}")
-    
-    #NFL Schedule
-    Schedule = pd.read_csv(csv)
-    #Schedule = Schedule.map(lambda x: x.replace('@', '') if isinstance(x, str) else x)
-
-    #Conform to Stathead Labels
-    Schedule = Schedule.map(lambda x: x.replace('GB', 'GNB') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('KC', 'KAN') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('LV', 'LVR') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('NO', 'NOR') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('NE', 'NWE') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('SF', 'SFO') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('TB', 'TAM') if isinstance(x, str) else x)
-    Schedule = Schedule.map(lambda x: x.replace('WSH', 'WAS') if isinstance(x, str) else x)
-
-
-    Week = 'W' + str(week)
-    Schedule = Schedule[~Schedule[Week].str.contains("@", na=False)]
-    Schedule = Schedule[~Schedule[Week].str.contains('BYE',na=False)]
-    Schedule = Schedule[['Team', Week]]
-    Schedule = Schedule.rename(columns={Week: "Opp"})
-
-    return Schedule
-
-
-def weeklyteamwinner(csv):
-    Dataframes=[]
-
-    if not isinstance(csv, list):
-        raise TypeError("Expected a List of CSV Files")
-    
-    for file in csv:
-        if not isinstance(file, str):
-            raise TypeError(f"List should contain strings of CSV file names. Got {type(file)}: {file}")
-        if not file.lower().endswith('.csv'):
-            raise ValueError(f"File is not a CSV file: {file}")
-        if not os.path.exists(file):
-            raise ValueError(f"File not found: {file}")
-
-    for ele in csv:
-        importer = pd.read_csv(ele, quotechar="'")
-        Dataframes.append(importer)
-    for i, df in enumerate(Dataframes):
-        df.columns = df.columns.str.replace('"', '', regex=False)
-        df['Rk'] = df['Rk'].str.replace('"', '', regex=False)
-        df = df.drop(['Rk', 'Day', 'Date', 'Result', 'Pts.1', 'PtsO.1', 'PtDif', 'PC', 'G#', 'Unnamed: 8', 'Opp'], axis=1)
-        #df = df.rename(columns={'Unnamed: 8': 'HomeField'})
-
-        Dataframes[i] = df
-
-
-    return Dataframes
-
-
-def teamuseful(dflist, week, schedule):
-
-    # Pre-map Opponents for quick lookup
-    schedule_map = {row[0]: row[week] for row in schedule.itertuples(index=False)}
-
-    # Initialize containers for computed values
-    stat_fields = ['Pts', 'PtsO']
-
-    # Create per-player stat collections
-    team_stats = defaultdict(lambda: defaultdict(list))
-    team_games_played = defaultdict(int)
-
-    # Add Useful DataFrame
-    Useful = pd.DataFrame(columns=dflist[0].columns)
-    Useful['Team'] = dflist[0]['Team']
-    #Useful['Team'] = homefield['Team']
-    #Useful['Opp'] = homefield['Opp']
-
-
-    for df in dflist:
-        if 'Team' not in df.columns:
-            continue
-
-        for row in df.itertuples(index=False):
-            team = getattr(row, 'Team')
-
-            team_games_played[team] += 1
-
-            for stat in stat_fields:
-                if hasattr(row, stat):
-                    val = getattr(row, stat)
-                    if pd.notnull(val):
-                        team_stats[team][stat].append(val)
-
-    # Now update Useful efficiently
-    for i, row in Useful.iterrows():
-        team = row['Team']
-
-        # Opponent from map
-        Useful.at[i, 'Opp'] = schedule_map.get(team, None)
-
-        # Games played
-        Useful.at[i, 'G'] = team_games_played.get(team, 0)
-
-
-        # Standard Deviations
-        for stat in stat_fields:
-            values = team_stats[team].get(stat, [])
-            ave = np.mean(values) if len(values) > 0 else 0
-            if len(values) >= 2:
-                stdev = np.std(values, ddof=1)
-            else:
-                stdev = 0
-                
-
-            # Map stat name to your column names in Useful
-            stdev_col_map = {
-                'Pts': 'PtsDev',
-                'PtsO': 'PtsODev',
-            }
-
-            Useful.at[i,stat] = ave
-
-            if stat in stdev_col_map:
-                Useful.at[i, stdev_col_map[stat]] = stdev
-
-            
-            
-    # Update Team Averages
-    Useful['Week'] = week
-    Useful['Pts'] = pd.to_numeric(Useful['Pts']).round(1)#.astype(str)
-    Useful['PtsO'] = pd.to_numeric(Useful['PtsO']).round(1)#.astype(str)
-    Useful['PtsDev'] = pd.to_numeric(Useful['PtsDev']).round(2)#.astype(str)
-    Useful['PtsODev'] = pd.to_numeric(Useful['PtsODev']).round(2)#.astype(str) 
-
-
-
-
-    return Useful
-
-
-def teammc(useful,homefield):
-    #Simulate 10,000 games and average for predictions
-    n_simulations = 10000
-    opp_stats = useful.set_index('Team').to_dict('index')
-
-    statcolumns = ['Team', 'Opp', 'Winner', 'Points For', 'Points Against', 'Total', 'Home Spread']
-    FinalScores = pd.DataFrame(columns=statcolumns)
-
-    #Populate Superflex with Player names
-    FinalScores['Team'] = useful['Team']
-    FinalScores['Opp'] = useful['Opp']
-
-    Points_For = []
-    Simulations = []
-
-
-    ave = useful['PtsO'].mean()
-    avestd = useful['PtsODev'].mean()
-
-    for i, row in useful.iterrows():
-        opp = row['Opp']
-        rand1 = np.random.uniform(-1, 1, n_simulations)
-        rand2 = np.random.uniform(-1, 1, n_simulations)
-        rand3 = np.random.uniform(-1, 1, n_simulations)
-
-        if opp == 'BYE':
-            defense = np.zeros(n_simulations)
-            points_for = np.zeros(n_simulations)
-
-        else:
-            defense = opp_stats[opp]['PtsO'] + opp_stats[opp]['PtsODev']*rand1
-            defense_deviation = ave + avestd * rand2
-            defense_over_average = defense - defense_deviation
-            offense = row['Pts'] + row['PtsDev'] * rand3
-            homefield_adv = 2.5 #detemine team specific homefield advantage later
-            if row['Team'] in homefield["Team"].values:
-                points_for = offense + homefield_adv + defense_over_average 
-            else:
-                points_for = offense + defense_over_average
-
-
-        Points_For.append(points_for.mean().round())
-        Simulations.append(points_for)
-
-    FinalScores['Points For'] = Points_For
-
-    HomeScores = FinalScores[FinalScores["Team"].isin(homefield["Team"])]
-    AwayScores = FinalScores[~FinalScores["Team"].isin(homefield["Team"])]
-    FinalScores = HomeScores
-
-    points_map = AwayScores.set_index("Team")["Points For"]
-    FinalScores["Points Against"] = FinalScores["Opp"].map(points_map)
-
-    FinalScores['Total'] = pd.to_numeric(FinalScores['Points For']) + pd.to_numeric(FinalScores['Points Against'])
-    FinalScores['Home Spread'] = -pd.to_numeric(FinalScores['Points For']) + pd.to_numeric(FinalScores['Points Against'])
-
-    FinalScores['Winner'] = np.where(FinalScores['Points For'] > FinalScores['Points Against'], FinalScores['Team'], np.where(FinalScores['Points For'] < FinalScores['Points Against'], FinalScores['Opp'], FinalScores['Team']))    
-    
-    FinalScores = FinalScores.rename(columns={"Team": "Home"})
-    FinalScores = FinalScores.rename(columns={"Opp": "Away"})
-    FinalScores = FinalScores.rename(columns={"Points For": "Home Score"})
-    FinalScores = FinalScores.rename(columns={"Points Against": "Away Score"})
-
-    FinalScores['Rank'] = range(1, len(FinalScores) + 1)
-
-    cols = ['Rank'] + [col for col in FinalScores.columns if col != 'Rank']
-    FinalScores = FinalScores[cols]
-
-    return FinalScores
-
-
-def teampredictionshtml(finalscores, week):
-    html_string = finalscores.to_html(classes='display', index=False).replace('class="dataframe display"', 'class="display"')
-
-        # Full HTML file with sorting and ALL rows shown
-    html_script = f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-        <meta charset="UTF-8">
-        <title> Game Predictions </title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <link rel="icon" type="image/png" sizes="96x96" href="/WebProjects/images/favicon-96x96.png" />
-        <link rel="icon" type="image/svg+xml" href="/WebProjects/images/favicon.svg" />
-        <link rel="shortcut icon" href="/WebProjects/images/favicon.ico" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/WebProjects/images/apple-touch-icon.png" />
-        <meta name="apple-mobile-web-app-title" content="MyWebSit" />
-        <link rel="manifest" href="/WebProjects/images/site.webmanifest" />
-
-        <link rel="stylesheet" href="/WebProjects/style.css">
-
-
-        </head>
-        <body>
-
-        <div class="topnav">
-        <a href="/WebProjects/index.html">Home</a>
-            <div class="dropdown">
-            <button class="dropbtn active">Football
-                <i class="fa fa-caret-down"></i>
-            </button>
-            <div class="dropdown-content">
-                <a href="/WebProjects/WeeklyPred_html/SuperFlex.html">Weekly Predictions</a>
-                <a href="/WebProjects/ROS_html/Rest Of Season.html">Rest of Season Predictions</a>
-                <a href="/WebProjects/WeeklyScores_html/Weekly Game Predictions.html">Weekly Game Predictions</a>
-                <a href="/WebProjects/Dominance_html/QBDom.html">Offensive Focus</a>
-                <a href="/WebProjects/Preseason_html/All.html">Preseason Predictions</a>
-            </div>
-            </div>
-            <div class="dropdown">
-            <button class="dropbtn">Baseball
-                <i class="fa fa-caret-down"></i>
-            </button>
-            <div class="dropdown-content">
-                <a href="/WebProjects/PreseasonMLBHittingPredictions.html">MLB Preseason Hitting Predictions</a>
-                <a href="/WebProjects/PreseasonMLBPitchingPredictions.html">MLB Preseason Pitching Predictions</a>
-            </div>
-            </div>
-        <a href="/WebProjects/Fitness_html/fitness.html">Fitness</a>
-        <a href="/WebProjects/about.html">About</a>
-        </div>
-        
-
-        <img src="/WebProjects/images/Banner_Logo.png" alt="Header Image" class="header-img">
-
-        <h1>Week {week} Predictions</h1>
-
-        <div class="topnav">
-        <input type="text" id="searchBar" placeholder="Search...">
-        </div>
-
-
-
-
-
-
-        {html_string}
-
-        <script>
-        function getCellValue(row, index) {{
-            return row.cells[index].textContent.trim();
-        }}
-
-        function comparer(index, asc) {{
-            return function(a, b) {{
-            const v1 = getCellValue(a, index);
-            const v2 = getCellValue(b, index);
-
-            const num1 = parseFloat(v1);
-            const num2 = parseFloat(v2);
-            const bothNumbers = !isNaN(num1) && !isNaN(num2);
-
-            if (bothNumbers) {{
-                return asc ? num1 - num2 : num2 - num1;
-            }} else {{
-                return asc ? v1.localeCompare(v2) : v2.localeCompare(v1);
-            }}
-            }};
-        }}
-
-        document.addEventListener("DOMContentLoaded", function () {{
-            document.querySelectorAll("th").forEach(function (th, index) {{
-            let ascending = true;
-            if (index === 0) return;
-            th.addEventListener("click", function () {{
-                const table = th.closest("table");
-                const tbody = table.querySelector("tbody");
-                const rows = Array.from(tbody.querySelectorAll("tr"));
-                rows.sort(comparer(index, ascending));
-                //rows.forEach(row => tbody.appendChild(row));
-                rows.forEach((row, i) => {{
-                    row.cells[0].textContent = i + 1; // Reset Rank to match new row position
-                    tbody.appendChild(row);
-                }});
-                ascending = !ascending;
-            }});
-            }});
-        }});
-        </script>
-
-        
-
-        <script>
-        const searchBar = document.getElementById('searchBar');
-        const table = document.querySelector('table');
-        const rows = table.getElementsByTagName('tr');
-
-        searchBar.addEventListener('keyup', function () {{
-            const searchText = searchBar.value.toLowerCase();
-
-            for (let i = 1; i < rows.length; i++) {{
-            const row = rows[i];
-            const rowText = row.textContent.toLowerCase();
-            row.style.display = rowText.includes(searchText) ? '' : 'none';
-            }}
-        }});
-        </script>
-
-        
-
-        </body>
-        </html>
-        """
-
-    # Save to HTML file
-    with open(f"WeeklyScores_html/Weekly Game Predictions.html", "w", encoding="utf-8") as f:
-        f.write(html_script)
+#Dominance Calculations
+def calculate_offense(TeamTotals):
+    OffenseTotals = TeamTotals[['Team']].copy()
+    OffenseTotals['OffYds+'] = TeamTotals['PassYdsAAV'] + TeamTotals['RushYdsAAV']
+    OffenseTotals['OffYds+'] = (OffenseTotals['OffYds+'] / OffenseTotals['OffYds+'].mean() -1).round(2)
+    OffenseTotals['OffTD+'] = TeamTotals['PassTDAAV'] + TeamTotals['RushTDAAV']
+    OffenseTotals['OffTD+'] = (OffenseTotals['OffTD+'] / OffenseTotals['OffTD+'].mean() -1).round(2)
+    return OffenseTotals
 
 
 def analysis(useful, individualtotals):
@@ -4526,6 +4538,7 @@ def dominancehtml(alldataframes):
         with open(f"Dominance_html/{name}.html", "w", encoding="utf-8") as f:
             f.write(html_script)
 
+
 #Scores Model Analysis
 def validate_nfl_predictions(predictions, actuals):
     pred = pd.read_csv(predictions) if isinstance(predictions, str) else predictions.copy()
@@ -4589,8 +4602,8 @@ def validate_nfl_predictions(predictions, actuals):
                             "Spread Direction Accuracy %": round(results["Spread Direction Correct"].mean() * 100, 2)}])
     return results, summary
 
-#MLB Scripts
 
+#MLB Scripts
 def hitterpredictions(csv1, csv2, csv3, csv4):
 
     if not isinstance(csv1, str):

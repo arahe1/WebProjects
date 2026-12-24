@@ -16,8 +16,9 @@ Useful = Useful.merge(schedule_df,on='Team',how='left')
 TeamTotals = ps.teamtotals(DFs, Schedule)
 TeamTotals = ps.apply_corrections(TeamTotals, DFs)
 ROS = ps.ROSdataframe(Useful, TeamTotals, Week, Schedule)
+ROS = ps.injuryremovalros(ROS)
 All_DataFrames = ps.rosfinaldataframes(ROS)
-All_DataFrames['Rest Of Season'] = ps.injuryremovalros(All_DataFrames['Rest Of Season'])
+#All_DataFrames['Rest Of Season'] = ps.injuryremovalros(All_DataFrames['Rest Of Season'])
 df = All_DataFrames['Rest Of Season']
 
 full_path = os.path.join('CSVs', 'Rest_Of_Season.csv')

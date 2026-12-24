@@ -3851,7 +3851,8 @@ def injuryremovalros(ros, remove_doubtful=False):
 
     IR_Players = list(set(IR_Players))
     #print("IR Skill Players:", len(IR_Players))
-    #print("Puka found:", 'Puka Nacua' in IR_Players)
+    print("Puka found:", 'Puka Nacua' in IR_Players)
+    print("Love found:", 'Jeremiyah Love' in IR_Players)
     #print("IR Players:", sorted(IR_Players))
 
     response = session.get(practice_url, timeout=30)

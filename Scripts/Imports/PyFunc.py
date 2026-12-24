@@ -2587,10 +2587,7 @@ def individualtotals(dflist):
         # SECOND LOOP: Collect team statistics only for games
         # where the player played for their most recent team
         for df in dflist:
-            player_data = df.loc[
-                (df['Player'] == player) &
-                (df['Team'] == player_team)
-            ]
+            player_data = df.loc[(df['Player'] == player) & (df['Team'] == player_team)]
 
             if not player_data.empty:
 
@@ -2660,6 +2657,7 @@ def usefulstats(dflist, totalstats, individualtotals):
     # Set up Useful Stats Dataframe columns
     Usefulcolumns = ['Player', 'Team', 'Pos.', 'G', 'PassAtt', 'PassAttStDev', 'Cmp', 'IndComp%', 'CompStDev', 'TeamComp%', 'PassYds', 'PassYdsStDev', 'PassYds%', 'PassTD', 'PassTDStDev', 'PassTD%', 'Int', 'IntStDev', 'Int%', 'Tgt', 'TgtStDev','Rec', 'IndCatch%', 'CatStDev', 'TmCatch%', 'RecYds', 'RecYdsStDev', 'RecYds%', 'RecTD', 'RecTDStDev', 'RecTD%', 'RushAtt', 'RushStDev', 'Rush%', 'RushYds', 'RushYdsStDev', 'RushYds%', 'RushTD', 'RushTDStDev', 'RushTD%', ]
     Useful = pd.DataFrame(columns=Usefulcolumns)
+    Useful['Team'] = Useful['Team'].replace('WAS', 'WSH')
 
     
     # Pre-fill columns from Total_Stats if they exist
@@ -2676,21 +2674,48 @@ def usefulstats(dflist, totalstats, individualtotals):
     player_games_played = defaultdict(int)
 
     # Precompute all stats from all DataFrames
+    # for df in dflist:
+    #     if 'Player' not in df.columns:
+    #         continue
+
+    #     for row in df.itertuples(index=False):
+    #         player = getattr(row, 'Player')
+
+    #         player_games_played[player] += 1
+
+    #         for stat in stat_fields:
+    #             if hasattr(row, stat):
+    #                 val = getattr(row, stat)
+    #                 if pd.notnull(val):
+    #                     player_stats[player][stat].append(val)
+    # Create per-player stat collections
+    player_stats = defaultdict(lambda: defaultdict(list))
+    player_games_played = defaultdict(int)
+
+    # Get each player's most recent team from Total_Stats
+    latest_teams = totalstats.set_index('Player')['Team'].to_dict()
+
+    # Precompute stats ONLY for games played with the latest team
     for df in dflist:
         if 'Player' not in df.columns:
             continue
 
         for row in df.itertuples(index=False):
             player = getattr(row, 'Player')
+            team = getattr(row, 'Team')
+
+            # Skip games from previous teams
+            if team != latest_teams.get(player):
+                continue
 
             player_games_played[player] += 1
 
             for stat in stat_fields:
                 if hasattr(row, stat):
                     val = getattr(row, stat)
+
                     if pd.notnull(val):
                         player_stats[player][stat].append(val)
-    Useful['Team'] = Useful['Team'].replace('WAS', 'WSH')
 
     # Now update Useful efficiently
     for i, row in Useful.iterrows():
@@ -2899,10 +2924,17 @@ def apply_corrections(TeamTotals, dflist):
 
 
 def weeklySuperFlexdataframe(useful, teamtotals): 
+    # Standardize team abbreviations
+    useful['Opp'] = useful['Opp'].replace('WAS', 'WSH')
+    useful['Team'] = useful['Team'].replace('WAS', 'WSH')
+
+    teamtotals['Team'] = teamtotals['Team'].replace('WAS', 'WSH')
+
+    # Create team stats dictionary
+    team_stats = teamtotals.set_index('Team').to_dict('index')
 
     #Simulate 10,000 games and average for predictions
     n_simulations = 10000
-    team_stats = teamtotals.set_index('Team').to_dict('index')
 
     statcolumns = ['Player', 'Team', 'Pos.', 'PPR', 'STD', 'PassYds', 'PassTD', 'Int', 'Rec', 'RecYds', 'RecTD', 'RushAtt', 'RushYds', 'RushTD']
     SuperFlex = pd.DataFrame(columns=statcolumns)
@@ -2949,9 +2981,18 @@ def weeklySuperFlexdataframe(useful, teamtotals):
             ints = np.zeros(n_simulations)
             
         else:
-            if opp is None:
-                print("Player:", row['Player'], row['Team'])
+            # if opp is None:
+            #     print("Player:", row['Player'], row['Team'])
+            #     continue
+            # team = team_stats[opp]
+            if pd.isna(opp):
+                print("Missing opponent:", row['Player'], row['Team'])
                 continue
+
+            if opp not in team_stats:
+                print("Opponent not found:", opp, "Player:", row['Player'])
+                continue
+
             team = team_stats[opp]
 
             # Simulations

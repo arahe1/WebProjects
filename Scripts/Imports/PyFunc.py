@@ -1,4 +1,5 @@
 import pandas as pd
+from scipy.interpolate import LSQUnivariateSpline
 import os
 from collections import defaultdict
 import numpy as np
@@ -10,25 +11,6 @@ import unicodedata
 import random
 
 #Age Regression
-def age_adjust_projections1(row, curves):
-    pos = row['Pos.']
-    current_age = row['Age'] - 1
-    target_age = row['Age']
-    metrics = {'RushYds': 'Rush Y/A', 'RushTD': 'Rush TD/A', 'PassYds': 'Pass Y/A', 'PassTD': 'Pass TD/A', 'Int': 'INT/A', 'RecYds': 'Y/Rec', 'RecTD': 'Rec TD/Rec'}
-    for projection_col, metric in metrics.items():
-        if pos not in curves or metric not in curves[pos]:
-            continue
-        coef = curves[pos][metric]
-        current_rate = np.polyval(coef, current_age)
-        future_rate = np.polyval(coef, target_age)
-        if not np.isfinite(current_rate) or not np.isfinite(future_rate) or current_rate <= 0 or future_rate <= 0:
-            continue
-        factor = future_rate / current_rate
-        row[projection_col] *= factor
-    row['Age'] = target_age
-    return row
-
-
 def age_adjust_projections(row, curves):
     pos = row['Pos.']
     current_age = row['Age'] - 1
@@ -38,13 +20,27 @@ def age_adjust_projections(row, curves):
     for projection_col, metric in metrics.items():
         if pos not in curves or metric not in curves[pos]:
             continue
-        coef = curves[pos][metric]
-        current_rate = np.polyval(coef, current_age)
-        future_rate = np.polyval(coef, target_age)
+        coef = curves[pos][metric]['coef']
+        knots = curves[pos][metric]['knots']
+
+        #function that constructs the restricted cubic spline basis for a given age
+        def spline_basis(x):
+            return np.array([x, x**2, x**3] + [max(x-k, 0)**3 - max(x-knots[-1], 0)**3 * (knots[-2]-k)/(knots[-1]-knots[-2]) + max(x-knots[-2], 0)**3 * (knots[-1]-k)/(knots[-1]-knots[-2]) for k in knots[:-2]])
+
+        #calculate the predicted efficiency metric at the player's current and target ages
+        current_rate = spline_basis(current_age) @ coef
+        future_rate = spline_basis(target_age) @ coef
+
         if not np.isfinite(current_rate) or not np.isfinite(future_rate) or current_rate <= 0 or future_rate <= 0:
             continue
+        
+        #calculate the aging adjustment factor based on the change in predicted efficiency
+        #the aging strength exponent controls how much of the predicted change is applied
         factor = (future_rate / current_rate) ** aging_strengths[projection_col]
+        
+        #limit the aging adjustment to a maximum 15% increase or decrease
         factor = np.clip(factor, 0.85, 1.15)
+
         row[projection_col] *= factor
     row['Age'] = target_age
     return row
@@ -52,10 +48,11 @@ def age_adjust_projections(row, curves):
 
 def build_age_curves(Total_Stats):
     Total_Stats = Total_Stats.copy()
-    age = Total_Stats['Age'].str.split('-', expand=True).astype(float)
-    Total_Stats['Age'] = age[0] + round(age[1] / 365.25)
-    age_pos = Total_Stats.groupby(['Age', 'Pos.']).mean(numeric_only=True).reset_index()
+    age = Total_Stats['Age'].str.split('-', expand=True).astype(float) #split age into years and days
+    Total_Stats['Age'] = age[0] + round(age[1] / 365.25) #convert age to decimal i.e. 5-187 to 5.5
+    age_pos = Total_Stats.groupby(['Age', 'Pos.']).mean(numeric_only=True).reset_index() #group ages together
     Age_Curve = age_pos[['Age', 'Pos.']].copy()
+    #create rate stats by age
     Age_Curve['Pass Y/A'] = age_pos['PassYds'] / age_pos['PassAtt']
     Age_Curve['Pass TD/A'] = age_pos['PassTD'] / age_pos['PassAtt']
     Age_Curve['INT/A'] = age_pos['Int'] / age_pos['PassAtt']
@@ -65,12 +62,21 @@ def build_age_curves(Total_Stats):
     Age_Curve['Rec TD/Rec'] = age_pos['RecTD'] / age_pos['Rec']
     metrics = ['Rush Y/A', 'Pass Y/A', 'INT/A', 'Pass TD/A', 'Y/Rec', 'Rush TD/A', 'Rec TD/Rec']
     curves = {}
-    for pos in Age_Curve['Pos.'].unique():
+    for pos in Age_Curve['Pos.'].unique(): #loop through each unique position
         curves[pos] = {}
-        for metric in metrics:
-            data = Age_Curve[Age_Curve['Pos.'] == pos][['Age', metric]].dropna()
-            if len(data) >= 3:
-                curves[pos][metric] = np.polyfit(data['Age'], data[metric], 2)
+        for metric in metrics: #loop through each metric from above
+            data = Age_Curve[Age_Curve['Pos.'] == pos][['Age', metric]].dropna() #filter out positions that aren't the current one
+
+            if len(data) >= 5:
+                x = data['Age'].values
+                y = data[metric].values
+                knots = np.quantile(x, [0.05, 0.35, 0.65, 0.95]) #place 4 knots at selected age percentiles to determine spline flexibility
+                #knots = np.quantile(x, [0.05, 0.50, 0.95]) #fewer knots could help with smoothness
+
+                #construct the restricted cubic spline basis using age and truncated cubic terms
+                basis = np.column_stack([x, *[(np.maximum(x-k, 0)**3 - np.maximum(x-knots[-1], 0)**3 * (knots[-2]-k)/(knots[-1]-knots[-2]) + np.maximum(x-knots[-2], 0)**3 * (knots[-1]-k)/(knots[-1]-knots[-2])) for k in knots[:-2]]])
+                coef = np.linalg.lstsq(basis, y, rcond=None)[0] #estimate the spline coefficients using least squares to minimize squared prediction errors
+                curves[pos][metric] = {'coef': coef, 'knots': knots}
     return Age_Curve, curves
 
 
@@ -2437,10 +2443,10 @@ def get_nfl_week_files(year, folder="CSVs"):
     return files
 
 
-def importstats(csv): #imports CSV's via list and organizes them appropriately
+def importstats(csv): #imports list of CSV's and organizes them appropriately
     Dataframes=[]
 
-    # Stats need to be from Stathead by sorted >0 snaps, pass attempts, rush attempts, targets
+    # Stats need to be from Stathead and sorted by offensive snaps then add >0 pass attempts, rush attempts, and targets
     
     if not isinstance(csv, list):
         raise TypeError("Expected a List of CSV Files")
@@ -2458,7 +2464,9 @@ def importstats(csv): #imports CSV's via list and organizes them appropriately
         Dataframes.append(importer)
     for i, df in enumerate(Dataframes):
         df.columns = df.columns.str.replace('"', '', regex=False)
+        #drop unnecessary columns
         df = df.drop(['Rk', 'Day', 'Date', 'Unnamed: 12', 'Opp', 'Result', 'Att', 'Att.1', 'Tgt', 'G#', 'Week','OffSnp'], axis=1)
+        #rename duplicates and other columns for extraction
         df = df.rename(columns={'1D': 'Rush1D', '1D.1': 'Rec1D', 'OffSnp.1': 'OffSnp', 'Att.2': 'PassAtt','TD': 'PassTD', 'Yds': 'PassYds', 'Y/A': 'PassY/A', 'Yds.1': 'SackYds', 'Succ%': 'PassSucc%', 'Att.3': 'RushAtt','TD.1': 'RushTD', 'Yds.2': 'RushYds', 'Y/A/1': 'RushY/A', 'Succ%.1': 'RushSucc%', 'Tgt.1': 'Tgt', 'Yds.3': 'RecYds', 'TD.2': 'RecTD', 'Succ%.2': 'RecSucc%'})
 
         Dataframes[i] = df
@@ -2505,20 +2513,22 @@ def totalstatcombiner(dflist):
         if not isinstance(file, pd.DataFrame):
             raise TypeError(f"List should contain strings of dataframes. Got {type(file)}: {file}")
 
-    Combined = pd.concat(dflist, ignore_index=True)
-    latest_rows = Combined.groupby("Player").last().reset_index()
-    latest_col = latest_rows[["Player", "Team"]]
-    Filtered = Combined.merge(latest_col, on=["Player", "Team"], how="inner")
-    Numeric = Filtered.groupby("Player", as_index=False).sum(numeric_only=True)
-    NonNumeric = latest_rows.drop(columns=Numeric.columns[1:], errors="ignore")
-    Total_Stats = Numeric.merge(NonNumeric, on="Player")
 
-    #Combined = pd.concat(dflist, ignore_index=True)
-    #Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).sum(numeric_only=True)
-    #Non_Numeric_Part = Combined.groupby('Player', as_index=False).first(numeric_only=False).drop(columns=Numeric_Part.columns[1:])
-    #Non_Numeric_Part = Combined.groupby(['Player', 'Team'], as_index=False).agg({'Team': 'last'})
-    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on='Player')
-    #Total_Stats = pd.merge(Numeric_Part, Non_Numeric_Part, on=['Player', 'Team'], how='left')
+    # Combine all dataframes in dflist into one dataframe, resetting the index
+    Combined = pd.concat(dflist, ignore_index=True)
+    # Get the latest row for each player based on their order in the dataframe, so their current team is used when traded
+    latest_rows = Combined.groupby("Player").last().reset_index()
+    # Keep only the Player and Team columns from the latest rows, again keeps only the latest team for trade purposes
+    latest_col = latest_rows[["Player", "Team"]]
+    # Filter the combined dataframe to only include rows matching each player's latest team
+    Filtered = Combined.merge(latest_col, on=["Player", "Team"], how="inner")
+    # Group the filtered data by Player and sum all numeric statistics
+    Numeric = Filtered.groupby("Player", as_index=False).sum(numeric_only=True)
+    # Keep the non-numeric columns from the latest row for each player
+    # Drop numeric statistic columns to avoid duplicate columns when merging
+    NonNumeric = latest_rows.drop(columns=Numeric.columns[1:], errors="ignore")
+    # Merge the summed numeric statistics with the latest non-numeric player information
+    Total_Stats = Numeric.merge(NonNumeric, on="Player")
 
     return Total_Stats
 
@@ -2543,16 +2553,18 @@ def individualtotals(dflist):
     for df in dflist:
         unique_names.update(df[name_col].dropna().unique())
 
-        
-
     # Convert back to list if needed
     unique_names_list = list(unique_names)
 
-    # Loop through each player in unique_names_list
+    # Loop through each player
     for player in unique_names_list:
+
+        # Initialize player variables
+        player_team = None
         player_pos = None
 
-        total_ind_pass_att = 0  
+        # Initialize statistical totals
+        total_ind_pass_att = 0
         total_ind_pass_yards = 0
         total_ind_pass_td = 0
         total_ind_int = 0
@@ -2564,47 +2576,68 @@ def individualtotals(dflist):
         total_ind_rush_yards = 0
         total_ind_rush_td = 0
 
-        ind_total_PA = 0
-        ind_total_PY = 0
-        ind_total_PT = 0
-        ind_total_int = 0
-        ind_total_T = 0
-        ind_total_R = 0
-        ind_total_RY = 0
-        ind_total_RT = 0
-        ind_total_Ru = 0
-        ind_total_RuY = 0
-        ind_total_RuT = 0
-        
+        # FIRST LOOP: Find the player's most recent team
         for df in dflist:
-            if player in df['Player'].values:
-                # Get the player's team (assumes 1 team per player per df)
-                player_team = df.loc[df['Player'] == player, 'Team'].iloc[0]
-                player_pos = df.loc[df['Player'] == player, 'Pos.'].iloc[0]
+            player_data = df.loc[df['Player'] == player]
 
-                ind_total_PA = df.loc[df['Team'] == player_team, 'PassAtt'].sum()
-                ind_total_PY = df.loc[df['Team'] == player_team, 'PassYds'].sum()
-                ind_total_PT = df.loc[df['Team'] == player_team, 'PassTD'].sum()
-                ind_total_int = df.loc[df['Team'] == player_team, 'Int'].sum()
-                ind_total_T = df.loc[df['Team'] == player_team, 'Tgt'].sum()
-                ind_total_R = df.loc[df['Team'] == player_team, 'Rec'].sum()
-                ind_total_RY = df.loc[df['Team'] == player_team, 'RecYds'].sum()
-                ind_total_RT = df.loc[df['Team'] == player_team, 'RecTD'].sum()
-                ind_total_Ru = df.loc[df['Team'] == player_team, 'RushAtt'].sum()
-                ind_total_RuY = df.loc[df['Team'] == player_team, 'RushYds'].sum()
-                ind_total_RuT = df.loc[df['Team'] == player_team, 'RushTD'].sum()
+            if not player_data.empty:
+                player_team = player_data['Team'].iloc[-1]
+                player_pos = player_data['Pos.'].iloc[-1]
 
-                total_ind_pass_att += ind_total_PA
-                total_ind_pass_yards += ind_total_PY
-                total_ind_pass_td += ind_total_PT
-                total_ind_int += ind_total_int
-                total_ind_targets += ind_total_T
-                total_ind_rec += ind_total_R
-                total_ind_rec_yards += ind_total_RY
-                total_ind_rec_td += ind_total_RT
-                total_ind_rush_att += ind_total_Ru
-                total_ind_rush_yards += ind_total_RuY
-                total_ind_rush_td += ind_total_RuT
+        # SECOND LOOP: Collect team statistics only for games
+        # where the player played for their most recent team
+        for df in dflist:
+            player_data = df.loc[
+                (df['Player'] == player) &
+                (df['Team'] == player_team)
+            ]
+
+            if not player_data.empty:
+
+                # Sum the entire team's statistics for that game
+                total_ind_pass_att += df.loc[df['Team'] == player_team, 'PassAtt'].sum()
+                total_ind_pass_yards += df.loc[df['Team'] == player_team, 'PassYds'].sum()
+                total_ind_pass_td += df.loc[df['Team'] == player_team, 'PassTD'].sum()
+                total_ind_int += df.loc[df['Team'] == player_team, 'Int'].sum()
+                total_ind_targets += df.loc[df['Team'] == player_team, 'Tgt'].sum()
+                total_ind_rec += df.loc[df['Team'] == player_team, 'Rec'].sum()
+                total_ind_rec_yards += df.loc[df['Team'] == player_team, 'RecYds'].sum()
+                total_ind_rec_td += df.loc[df['Team'] == player_team, 'RecTD'].sum()
+                total_ind_rush_att += df.loc[df['Team'] == player_team, 'RushAtt'].sum()
+                total_ind_rush_yards += df.loc[df['Team'] == player_team, 'RushYds'].sum()
+                total_ind_rush_td += df.loc[df['Team'] == player_team, 'RushTD'].sum()
+
+        
+        # for df in dflist:
+        #     if player in df['Player'].values:
+        #         # Get the player's team (assumes 1 team per player per df)
+        #         player_team = df.loc[df['Player'] == player, 'Team'].iloc[0]
+        #         player_pos = df.loc[df['Player'] == player, 'Pos.'].iloc[0]
+
+        #         #ind_total_PA = df.loc[df['Team'] == player_team, 'PassAtt'].sum()
+        #         ind_total_PA = df.loc[(df['Player'] == player) & (df['Team'] == player_team),'PassAtt'].sum()
+        #         ind_total_PY = df.loc[df['Team'] == player_team, 'PassYds'].sum()
+        #         ind_total_PT = df.loc[df['Team'] == player_team, 'PassTD'].sum()
+        #         ind_total_int = df.loc[df['Team'] == player_team, 'Int'].sum()
+        #         ind_total_T = df.loc[df['Team'] == player_team, 'Tgt'].sum()
+        #         ind_total_R = df.loc[df['Team'] == player_team, 'Rec'].sum()
+        #         ind_total_RY = df.loc[df['Team'] == player_team, 'RecYds'].sum()
+        #         ind_total_RT = df.loc[df['Team'] == player_team, 'RecTD'].sum()
+        #         ind_total_Ru = df.loc[df['Team'] == player_team, 'RushAtt'].sum()
+        #         ind_total_RuY = df.loc[df['Team'] == player_team, 'RushYds'].sum()
+        #         ind_total_RuT = df.loc[df['Team'] == player_team, 'RushTD'].sum()
+
+        #         total_ind_pass_att += ind_total_PA
+        #         total_ind_pass_yards += ind_total_PY
+        #         total_ind_pass_td += ind_total_PT
+        #         total_ind_int += ind_total_int
+        #         total_ind_targets += ind_total_T
+        #         total_ind_rec += ind_total_R
+        #         total_ind_rec_yards += ind_total_RY
+        #         total_ind_rec_td += ind_total_RT
+        #         total_ind_rush_att += ind_total_Ru
+        #         total_ind_rush_yards += ind_total_RuY
+        #         total_ind_rush_td += ind_total_RuT
 
         # Save result
         totals.append({'Player': player, 'Pos.': player_pos, 'Team': player_team, 'TeamTotalPassAtt': total_ind_pass_att, 'TeamTotalPassYds': total_ind_pass_yards, 'TeamTotalPassTD': total_ind_pass_td, 'TeamTotalInt': total_ind_int, 'TeamTotalTgt': total_ind_targets , 'TeamTotalRec': total_ind_rec, 'TeamTotalRecYds': total_ind_rec_yards, 'TeamTotalRecTD': total_ind_rec_td, 'TeamTotalRushAtt': total_ind_rush_att, 'TeamTotalRushYds': total_ind_rush_yards, 'TeamTotalRushTD': total_ind_rush_td})

@@ -10,6 +10,7 @@ Schedule = ps.schedulemaker('CSVs/Schedule_2026.csv')
 Week = len(DFs)+1
 Total_Stats = ps.totalstatcombiner(DFs)
 IndividualTotals = ps.individualtotals(DFs)
+#print(IndividualTotals.loc[IndividualTotals["Player"] == "Kirk Cousins"].to_string(index=False))
 Useful = ps.usefulstats(DFs, Total_Stats, IndividualTotals)
 schedule_df = ps.get_schedule(Schedule, Week)
 Useful = Useful.merge(schedule_df,on='Team',how='left')

@@ -6,64 +6,34 @@ import subprocess
 pd.set_option('display.max_columns', None)
 from Imports import PyFunc as ps
 
-listicle = ps.get_nfl_week_files(2025, folder="CSVs")
-DFs = ps.importstats(listicle)
+listicle = ps.get_nfl_week_files(2025, folder="CSVs") + ps.get_nfl_week_files(2026, folder="CSVs")
+#listicle = listicle + ps.get_nfl_week_files(2026, folder="CSVs")
+DFs = ps.importstats(listicle) 
+Schedule = ps.schedulemaker('CSVs/Schedule_2026.csv')
+Week = 1
 Total_Stats = ps.totalstatcombiner(DFs)
+IndividualTotals = ps.individualtotals(DFs)
 
-age = Total_Stats["Age"].str.split("-", expand=True).astype(float)
+Age_Curve, curves = ps.build_age_curves(Total_Stats)
 
-Total_Stats["age_decimal"] = age[0] + age[1] / 365.25
-Total_Stats["Age"] = (Total_Stats["age_decimal"] * 2).round() / 2
-
-Total_Stats = Total_Stats.drop(columns=["age_decimal"])
-
-age_pos = (Total_Stats.groupby(["Age", "Pos."]).mean(numeric_only=True).reset_index())
-
-Age_Curve = age_pos[["Age", "Pos."]].copy()
-Age_Curve["Pass Y/A"] = age_pos["PassYds"] / age_pos["PassAtt"]
-Age_Curve["Pass TD/A"] = age_pos["PassTD"] / age_pos["PassAtt"]
-Age_Curve["INT/A"] = age_pos["Int"] / age_pos["PassAtt"]
-
-Age_Curve["Rush Y/A"] = age_pos["RushYds"] / age_pos["RushAtt"]
-Age_Curve["Rush TD/A"] = age_pos["RushTD"] / age_pos["RushAtt"]
-
-Age_Curve["Y/Rec"] = age_pos["RecYds"] / age_pos["Rec"]
-Age_Curve["Rec TD/Rec"] = age_pos["RecTD"] / age_pos["Rec"]
-
-
-
-metrics = [
-    "Pass Y/A",
-    "Pass TD/A",
-    "INT/A",
-    "Rush Y/A",
-    "Rush TD/A",
-    "Y/Rec",
-    "Rec TD/Rec"
-]
-
-curves = {}
-
-for pos in Age_Curve["Pos."].unique():
-    curves[pos] = {}
-
-    for metric in metrics:
-        data = Age_Curve[
-            Age_Curve["Pos."] == pos
-        ][["Age", metric]].dropna()
-
-        if len(data) >= 3:
-            curves[pos][metric] = np.polyfit(
-                data["Age"],
-                data[metric],
-                2
-            )
 
 for pos in curves:
     for metric in curves[pos]:
 
-        ages = np.linspace(20, 45, 200)
-        values = np.polyval(curves[pos][metric], ages)
+        coef = curves[pos][metric]['coef']
+        knots = curves[pos][metric]['knots']
+        if pos == 'QB':
+            ages = np.linspace(20, 45, 200)
+        elif pos == 'RB':
+            ages = np.linspace(20, 35, 200)
+        elif pos == 'WR':
+            ages = np.linspace(20, 40, 200)
+        elif pos == 'TE':
+            ages = np.linspace(20, 40, 200)
+        
+
+        basis = np.column_stack([ages, *[(np.maximum(ages-k, 0)**3 - np.maximum(ages-knots[-1], 0)**3 * (knots[-2]-k)/(knots[-1]-knots[-2]) + np.maximum(ages-knots[-2], 0)**3 * (knots[-1]-k)/(knots[-1]-knots[-2])) for k in knots[:-2]]])
+        values = basis @ coef
 
         plt.figure(figsize=(8, 5))
         plt.plot(ages, values)
@@ -72,4 +42,5 @@ for pos in curves:
         plt.title(f"{pos} {metric} Aging Curve")
         plt.grid(True)
         plt.show()
+
 

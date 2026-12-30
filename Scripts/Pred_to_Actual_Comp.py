@@ -17,7 +17,7 @@ avg_offsnaps_df = (
     .reset_index(drop=True)
 )
 
-WEEK = 15
+WEEK = 16
 
 df1 = pd.read_csv("CSVs/SuperFlex.csv")
 df2 = pd.read_csv(f"CSVs/Week_{WEEK}_NFL_2026.csv", sep=",", quoting=3)

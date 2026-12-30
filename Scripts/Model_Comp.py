@@ -15,7 +15,8 @@ files = [
     "Model_Results_Week_12.md",
     "Model_Results_Week_13.md",
     "Model_Results_Week_14.md",
-    "Model_Results_Week_15.md"
+    "Model_Results_Week_15.md",
+    "Model_Results_Week_16.md"
 ]
 
 
@@ -98,7 +99,7 @@ for metric in metrics:
 with open("Model_Comparison.md", "w") as f:
     f.write("\n".join(output))
 
-WEEK = 15
+WEEK = 16
 
 df1 = pd.read_csv(f"CSVs/Week_{WEEK}_Game_Predictions.csv")
 df2 = pd.read_csv(f"CSVs/Week_{WEEK}_Scores_2026.csv", sep=",", quoting=3)

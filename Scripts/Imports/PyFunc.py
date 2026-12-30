@@ -81,230 +81,26 @@ def build_age_curves(Total_Stats):
 
 
 #Preseason Scripts
-def build_depth_chart(df, year, output_dir='CSVs'):
-    df = df.copy()
-    df['Depth'] = pd.NA
-    df['RBUsage%'] = df['Rush%'] + df['TmCatch%']
-    rank_metrics = {'QB': 'PassYds%', 'WR': 'TmCatch%', 'TE': 'TmCatch%', 'RB': 'RBUsage%'}
-    for pos, metric in rank_metrics.items():
-        mask = df['Pos.'] == pos
-        ranked = df.loc[mask].sort_values(['Team', metric], ascending=[True, False]).groupby('Team').cumcount().add(1)
-        df.loc[ranked.index, 'Depth'] = ranked.astype(int)
-    df = df.sort_values(['Team', 'Pos.', 'Depth', 'Player'])
-    filename = f'{output_dir}/depth_chart_{year}.csv'
-    df.to_csv(filename, index=False)
-    print(f'Depth chart saved to {filename}')
-    return df
-
-
-def get_preseason_rosters(year): 
-    """ Pull QB, RB, WR, and TE rosters for all 32 NFL teams from ESPN's public JSON API. 
-    Parameters ---------- year : int or str Used to label the output CSV. 
-    Returns ------- pandas.DataFrame DataFrame containing all skill-position players. 
-    """ 
-    teams = [ "ari", "atl", "bal", "buf", 
-             "car", "chi", "cin", "cle", 
-             "dal", "den", "det", "gb", 
-             "hou", "ind", "jax", "kc", 
-             "lv", "lac", "lar", "mia", 
-             "min", "ne", "no", "nyg", 
-             "nyj", "phi", "pit", "sf", 
-             "sea", "tb", "ten", "wsh" ] 
-
-    
-    all_players = [] 
-    headers = { "User-Agent": "Mozilla/5.0" } 
-
-
-    for team in teams: 
-        url = ( f"https://site.api.espn.com/apis/site/v2/" f"sports/football/nfl/teams/{team}" f"?enable=roster" ) 
-        try: 
-            response = requests.get( url, headers=headers, timeout=15 ) 
-            response.raise_for_status() 
-            data = response.json() 
-            team_data = data.get("team", {})
-            athletes = team_data.get("athletes", [])
-
-            if not athletes: 
-                for group in team_data.get("groups", []): 
-                    athletes.extend(group.get("athletes", []))
-
-            for player in athletes: 
-                position = player.get("position", {}) 
-
-                if isinstance(position, dict): 
-                    pos = position.get("abbreviation") 
-
-                else: 
-                    pos = position 
-
-                if pos not in ["QB", "RB", "WR", "TE"]: 
-                    continue 
-
-                experience = player.get("experience", {}) 
-
-                if isinstance(experience, dict): 
-                    exp = experience.get("years") 
-
-                else: 
-                    exp = experience 
-                college = player.get("college", {}) 
-
-                if isinstance(college, dict): 
-                    college_name = college.get("name") 
-
-                else: 
-                    college_name = college 
-
-                all_players.append({ "Team": team.upper(), "Player": player.get("fullName"), "Pos.": pos, "Age": player.get("age"), "HT": player.get("displayHeight"), "WT": player.get("displayWeight"), "Exp": exp, "College": college_name }) 
-            
-            time.sleep(random.uniform(5, 15))
-
-        except Exception as e: 
-            print(f"Missed {team}: {e}")
-            time.sleep(random.uniform(5, 15))
-            continue 
-
-    if not all_players: 
-        raise RuntimeError("No roster data was returned from ESPN.") 
-    
-    roster_df = pd.DataFrame(all_players) 
-    roster_df = roster_df[ ["Team", "Player", "Pos.", "Age", "HT", "WT", "Exp", "College"] ] 
-    roster_df = roster_df.sort_values( ["Team", "Pos.", "Player"] ).reset_index(drop=True) 
-
-    filename = f"CSVs/nfl_skill_players_{year}.csv" 
-    roster_df.to_csv(filename, index=False) 
-
-    print("Preseason Rosters completed") 
-    
-    return roster_df
-
-
-def get_nfl_draft(year):
-    """
-    Pull QB, RB, WR, and TE selections from the specified NFL Draft
-    using ESPN's API.
-
-    Parameters
-    ----------
-    year : int or str
-        NFL Draft year.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Drafted QB, RB, WR, and TE players.
-    """
-
-    headers = {
-        "User-Agent": "Mozilla/5.0"
-    }
-
-    rounds_url = (
-        f"https://sports.core.api.espn.com/v2/"
-        f"sports/football/leagues/nfl/seasons/{year}/draft/rounds"
-    )
-
-    response = requests.get(
-        rounds_url,
-        headers=headers,
-        timeout=20
-    )
-    response.raise_for_status()
-
-    rounds_data = response.json()
-
-    results = []
-
-    for draft_round in rounds_data.get("items", []):
-
-        round_number = draft_round.get("number")
-
-        for pick in draft_round.get("picks", []):
-
-            athlete = pick.get("athlete", {})
-
-            # ESPN sometimes returns an athlete as a $ref
-            athlete_url = athlete.get("$ref")
-
-            if not athlete_url:
-                continue
-
-            # Convert ESPN's http reference to https
-            athlete_url = athlete_url.replace(
-                "http://",
-                "https://"
-            )
-
-            try:
-                player_response = requests.get(
-                    athlete_url,
-                    headers=headers,
-                    timeout=20
-                )
-
-                player_response.raise_for_status()
-
-                player = player_response.json()
-
-            except requests.RequestException:
-                continue
-
-            position = player.get("position", {})
-
-            if isinstance(position, dict):
-                position_name = position.get("abbreviation")
-            else:
-                position_name = position
-
-            # Only keep QB, RB, WR, TE
-            if position_name not in ["QB", "RB", "WR", "TE"]:
-                continue
-
-            college = player.get("college", {})
-
-            if isinstance(college, dict):
-                school = college.get("name")
-            else:
-                school = college
-
-            results.append({
-                "Draft_Year": year,
-                "Round": round_number,
-                "Player": player.get("fullName"),
-                "School": school,
-                "Position": position_name
-            })
-
-    if not results:
-        raise RuntimeError(
-            f"No NFL draft data was returned for {year}."
-        )
-
-    df = pd.DataFrame(results)
-
-    df = df.drop_duplicates()
-
-    df = df[
-        [
-            "Draft_Year",
-            "Round",
-            "Player",
-            "School",
-            "Position"
-        ]
-    ]
-
-    filename = f"CSVs/nfl_draft_{year}.csv"
-
-    df.to_csv(
-        filename,
-        index=False
-    )
-
-    print("NFL Draft completed")
-
-    return df
+def get_depth_charts():
+    teams = {"ARI":22,"ATL":1,"BAL":33,"BUF":2,"CAR":29,"CHI":3,"CIN":4,"CLE":5,"DAL":6,"DEN":7,"DET":8,"GB":9,"HOU":34,"IND":11,"JAX":30,"KC":12,"LV":13,"LAC":24,"LAR":14,"MIA":15,"MIN":16,"NE":17,"NO":18,"NYG":19,"NYJ":20,"PHI":21,"PIT":23,"SF":25,"SEA":26,"TB":27,"TEN":10,"WAS":28}
+    all_players = []
+    for team, team_id in teams.items():
+        url = f"https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/{team_id}/depthcharts"
+        response = requests.get(url, timeout=20)
+        response.raise_for_status()
+        data = response.json()
+        for chart in data.get("depthchart", []):
+            for position_slot, position_data in chart.get("positions", {}).items():
+                for rank, athlete in enumerate(position_data.get("athletes", []), start=1):
+                    all_players.append({"Team":"WSH" if team == "WAS" else team,"TeamID":team_id,"Group":chart.get("name"),"Position":position_slot.upper(),"DepthRank":rank,"Player":athlete.get("displayName"),"PlayerID":athlete.get("id"),"PlayerGUID":athlete.get("guid")})
+        time.sleep(0.2)
+    df = pd.DataFrame(all_players)
+    if df.empty:
+        raise ValueError("No depth chart players retrieved.")
+    df = df[df["Position"].isin(["QB","RB","WR","TE"])]
+    df = df.drop(columns=["TeamID", "Group", "PlayerID", "PlayerGUID"])
+    df["Pos."] = df["Position"]
+    return df.sort_values(["Team","Pos.","DepthRank"]).reset_index(drop=True)
 
 
 def standardize_player_names(df):
@@ -341,1076 +137,7 @@ def standardize_player_names(df):
     return df
 
 
-def update_depth_chart1(previous_depth, new_roster, off_focus_df, draft_df): #Has ability to change depth chart manually
-    """
-    Update depth chart after offseason roster changes.
-
-    Ranking priority:
-    1. Previous depth number (lower is better)
-    2. Off Focus (higher is better)
-    3. Usage metric:
-       - PassYds% for QB
-       - TmCatch% for WR/TE
-       - Rush% for RB
-
-    Draft prospects receive an Off Focus score based on
-    their draft round and position.
-
-    Parameters
-    ----------
-    previous_depth : DataFrame
-        Prior depth chart containing:
-        Player, Team, Pos., Depth, TmCatch%, Rush%, PassYds%
-
-    new_roster : DataFrame
-        New roster containing:
-        Player, Team, Pos.
-
-    off_focus_df : DataFrame
-        Player evaluation containing:
-        Player, Off Focus
-
-    draft_df : DataFrame
-        Draft data containing:
-        Player, Round, Position
-
-    Returns
-    -------
-    DataFrame
-        Updated depth chart
-    """
-
-    off_focus_df = standardize_player_names(off_focus_df)
-    new_roster = standardize_player_names(new_roster)
-    previous_depth = standardize_player_names(previous_depth)
-
-    df = new_roster.copy()
-
-    # ---------------------------------------------------------
-    # Bring previous player information forward
-    # ---------------------------------------------------------
-
-
-    df = df.merge(
-        previous_depth[
-            ["Player", "Pos.", "Depth", "TmCatch%", "Rush%", "PassYds%"]
-        ],
-        on=["Player", "Pos."],
-        how="left"
-    )
-
-    df = df.rename(columns={"Depth": "PrevDepth"})
-
-    # Players without a previous depth go last
-    df["PrevDepth"] = pd.to_numeric(df["PrevDepth"], errors="coerce").fillna(99)
-
-    # ---------------------------------------------------------
-    # Add existing offensive focus
-    # ---------------------------------------------------------
-
-    df = df.merge(
-        off_focus_df[["Player", "Off Focus"]],
-        on="Player",
-        how="left"
-    )
-
-    # ---------------------------------------------------------
-    # Add draft-round offensive focus
-    # ---------------------------------------------------------
-
-    draft_off_focus = {
-        "QB": {
-            1: 10,
-            2: 9,
-            3: 7,
-            4: 5,
-            5: 3,
-            6: 1,
-            7: 0
-        },
-        "WR": {
-            1: 85,
-            2: 60,
-            3: 40,
-            4: 10,
-            5: 5,
-            6: 0,
-            7: 0
-        },
-        "TE": {
-            1: 65,
-            2: 50,
-            3: 35,
-            4: 20,
-            5: 10,
-            6: 5,
-            7: 0
-        },
-        "RB": {
-            1: 200,
-            2: 150,
-            3: 125,
-            4: 100,
-            5: 75,
-            6: 50,
-            7: 25
-        }
-    }
-
-    draft_info = draft_df[
-        ["Player", "Round", "Position"]
-    ].copy()
-
-    draft_info["Draft Off Focus"] = draft_info.apply(
-        lambda row: draft_off_focus
-            .get(row["Position"], {})
-            .get(row["Round"], 0),
-        axis=1
-    )
-
-    # Add draft information to roster
-    df = df.merge(
-        draft_info[
-            ["Player", "Round", "Position", "Draft Off Focus"]
-        ],
-        on="Player",
-        how="left"
-    )
-
-    # Use existing Off Focus if one exists.
-    # Otherwise use the draft-based Off Focus.
-    df.loc[
-        df["Off Focus"].isna(),
-        "Off Focus"
-    ] = df.loc[
-        df["Off Focus"].isna(),
-        "Draft Off Focus"
-    ]
-
-    # Players with neither an existing Off Focus
-    # nor a draft score receive 0
-    df["Off Focus"] = pd.to_numeric(df["Off Focus"], errors="coerce").fillna(0)
-
-    # ---------------------------------------------------------
-    # Rank each position
-    # ---------------------------------------------------------
-
-    results = []
-
-    for pos, metric in {
-        "QB": "PassYds%",
-        "WR": "TmCatch%",
-        "TE": "TmCatch%",
-        "RB": "Rush%"
-    }.items():
-
-        temp = df[df["Pos."] == pos].copy()
-
-        # New players with no history have no usage metric
-        temp[metric] = temp[metric].fillna(0)
-
-        temp = temp.sort_values(
-            ["Team", "Off Focus", "PrevDepth", metric],
-            ascending=[True, False, True, False]
-        )
-
-        temp["Depth"] = (
-            temp.groupby("Team")
-                .cumcount()
-                .add(1)
-        )
-
-        results.append(temp)
-
-    # ---------------------------------------------------------
-    # Combine and clean
-    # ---------------------------------------------------------
-
-    final_depth_chart = pd.concat(results).sort_values(["Team", "Pos.", "Depth"]).reset_index(drop=True)
-
-        # Manually Override some players Depth
-    manual_depth = {
-        "Joe Flacco": 2,
-        "Joe Burrow": 1,
-        "Davis Mills": 2,
-        "C.J. Stroud": 1,
-        "Justin Fields": 2,
-        "Patrick Mahomes": 1,
-        "Carson Wentz": 3,
-        "Kyler Murray": 1,
-        "J.J. McCarthy": 2,
-        "Justin Jefferson": 1,
-        "Jauan Jennings": 2,
-        "Jordan Addison": 3,
-        "Jameis Winston": 2,
-        "Jaxson Dart": 1,
-        "Kyle Pitts": 1,
-        "Tyson Bagent": 2,
-        "Caleb Williams": 1,
-        "Cam Ward": 1,
-        "Mitchell Trubisky": 2,
-        "Cyrus Allen": 3,
-        "Tyquan Thornton": 4,
-        "DeVonta Smith": 1,
-        "Makai Lemon": 2,
-        "Dontayvion Wicks": 3,
-        "Kenneth Gainwell": 2,
-        "Sean Tucker": 3,
-        "Jeremiyah Love": 1,
-        "Tyler Allgeier": 2,
-        "James Conner": 4,
-        "Zonovan Knight": 3,
-        "Jonathon Brooks": 2,
-        "AJ Dillon": 3,
-        "Trevor Etienne": 4,
-        "Anthony Tyus III": 5,
-        "Deshaun Watson": 1,
-        "Dillon Gabriel": 3,
-        "Keaton Mitchell": 3,
-        "Jaret Patterson": 4,
-        "Terrance Ferguson": 1,
-        "Max Klare": 4,
-        "Rashid Shaheed": 2,
-        "Tory Horton": 4,
-        "Tyjae Spears": 2,
-        "Nicholas Singleton": 3,
-        "Michael Carter": 4 
-    }
-
-    final_depth_chart["Depth"] = final_depth_chart["Player"].map(manual_depth).fillna(final_depth_chart["Depth"])
-
-    final_depth_chart["Depth"] = final_depth_chart["Depth"].astype(int)
-
-    final_depth_chart = final_depth_chart.sort_values(
-        ["Team", "Pos.", "Depth"]
-    ).reset_index(drop=True)
-
-    return final_depth_chart
-
-
-
-
-
-    for df in [df1, df2, df3, df4]:
-        df["Team"] = df["Team"].astype(str).str.replace("\xa0", " ", regex=False).str.strip()
-        df["Pos."] = df["Pos."].astype(str).str.replace("\xa0", " ", regex=False).str.strip()
-
-
-    stats = [
-        "PassYds", "PassTD", "Rec", "RecYds", "RecTD",
-        "RushAtt", "RushYds", "RushTD"
-    ]
-
-    # ---------------------------------------------------------
-    # Clean numeric columns
-    # ---------------------------------------------------------
-    for df in [df1, df2, df3, df4]:
-        cols = df.select_dtypes(include="number").columns
-        df[cols] = (
-            df[cols]
-            .replace([np.inf, -np.inf], np.nan)
-            .fillna(0)
-            .round()
-            .astype(int)
-        )
-
-    # ---------------------------------------------------------
-    # 1. Get Team + Position totals
-    #
-    # df1 = last year's totals
-    # df2 = current projected totals
-    # ---------------------------------------------------------
-    df1_totals = (
-        df1.groupby(["Team", "Pos."])[stats]
-        .sum()
-        .reset_index()
-    )
-
-    df2_totals = (
-        df2.groupby(["Team", "Pos."])[stats]
-        .sum()
-        .reset_index()
-    )
-
-    # ---------------------------------------------------------
-    # 2. Historical - projected = remaining
-    # ---------------------------------------------------------
-    remaining = df1_totals.merge(
-        df2_totals,
-        on=["Team", "Pos."],
-        how="left",
-        suffixes=("_last", "_projected")
-    )
-
-    for stat in stats:
-        remaining[stat] = (
-            remaining[f"{stat}_last"].fillna(0)
-            - remaining[f"{stat}_projected"].fillna(0)
-        )
-
-    # ---------------------------------------------------------
-    # Historical Team + Position distribution
-    # Used to determine allocation percentages by Depth
-    # ---------------------------------------------------------
-    historical_dist = (
-        df1.groupby(["Team", "Pos."])[stats]
-        .sum()
-        .reset_index()
-    )
-
-    # ---------------------------------------------------------
-    # 3. Allocate stats from players who left the team
-    #
-    # df4 = historical player stats
-    # df3 = current player stats
-    #
-    # Historical distribution determines the weights.
-    # Those weights are assigned in order to current players
-    # by Depth.
-    # ---------------------------------------------------------
-    for team in df3["Team"].unique():
-
-        for pos in df3["Pos."].unique():
-
-            players = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == pos)
-                ]
-                .sort_values("Depth")
-            )
-
-            if players.empty:
-                continue
-
-            historical = df4[
-                (df4["Team"] == team) &
-                (df4["Pos."] == pos)
-            ].copy()
-
-            if historical.empty:
-                continue
-
-            current_names = set(players["Player"])
-
-            # Players who left the team
-            departed = historical[
-                ~historical["Player"].isin(current_names)
-            ]
-
-            if departed.empty:
-                continue
-
-            for stat in stats:
-
-                # Stats lost from departed players
-                lost_amount = int(departed[stat].sum())
-
-                if lost_amount <= 0:
-                    continue
-
-                # -------------------------------------------------
-                # Historical player distribution
-                #
-                # Rank historical players by their share of the
-                # team's production.
-                # -------------------------------------------------
-                historical_player_totals = (
-                    historical
-                    .groupby("Player")[stat]
-                    .sum()
-                    .sort_values(ascending=False)
-                )
-
-                historical_total = historical_player_totals.sum()
-
-                if historical_total <= 0:
-                    continue
-
-                historical_pct = (
-                    historical_player_totals / historical_total
-                )
-
-                # -------------------------------------------------
-                # Apply historical distribution by ORDER to
-                # current players by Depth.
-                #
-                # Historical #1 -> Depth 1
-                # Historical #2 -> Depth 2
-                # Historical #3 -> Depth 3
-                # etc.
-                # -------------------------------------------------
-                for i, idx in enumerate(players.index):
-
-                    if i >= len(historical_pct):
-                        break
-
-                    pct = historical_pct.iloc[i]
-
-                    change = int(round(lost_amount * pct))
-
-                    df3.loc[idx, stat] += change
-
-
-
-    print("AFTER SECTION 3 - Stafford")
-    print(
-        df3[
-            (df3["Player"] == "Matthew Stafford") &
-            (df3["Team"] == "LAR")
-        ][["Player", "Team", "Depth", "PassYds", "PassTD"]]
-    )
-
-
-
-    # ---------------------------------------------------------
-    # Redistribute ALL Depth 3 QB stats to Depth 1 and 2
-    # ---------------------------------------------------------
-    for team in df3["Team"].unique():
-
-        qbs = (
-            df3[
-                (df3["Team"] == team) &
-                (df3["Pos."] == "QB")
-            ]
-            .sort_values("Depth")
-        )
-
-        if len(qbs) < 3:
-            continue
-
-        qb1 = qbs.iloc[0].name
-        qb2 = qbs.iloc[1].name
-        qb3 = qbs.iloc[2].name
-
-        for stat in stats:
-
-            depth3_value = int(df3.loc[qb3, stat])
-
-            if depth3_value == 0:
-                continue
-
-            # Remove everything from QB3
-            df3.loc[qb3, stat] = 0
-
-            # Split between QB1 and QB2
-            base = depth3_value // 2
-            remainder = depth3_value % 2
-
-            df3.loc[qb1, stat] += base + remainder
-            df3.loc[qb2, stat] += base
-
-
-    # ---------------------------------------------------------
-    # Historical receiving-yard distribution by team
-    # df1 = previous year's actual stats
-    # ---------------------------------------------------------
-    receiving_dist = (
-        df1[df1["Pos."].isin(["WR", "RB", "TE"])]
-        .groupby(["Team", "Pos."])["RecYds"]
-        .sum()
-        .unstack(fill_value=0)
-    )
-
-    for pos in ["WR", "RB", "TE"]:
-        if pos not in receiving_dist.columns:
-            receiving_dist[pos] = 0
-
-    receiving_dist["TotalRecYds"] = (
-        receiving_dist["WR"] +
-        receiving_dist["RB"] +
-        receiving_dist["TE"]
-    )
-
-    for pos in ["WR", "RB", "TE"]:
-        receiving_dist[f"{pos}_pct"] = (
-            receiving_dist[pos] /
-            receiving_dist["TotalRecYds"]
-        ).fillna(0)
-
-    # ---------------------------------------------------------
-    # Historical receiving-TD distribution by team
-    # df1 = previous year's actual stats
-    # ---------------------------------------------------------
-    receiving_td_dist = (
-        df1[df1["Pos."].isin(["WR", "RB", "TE"])]
-        .groupby(["Team", "Pos."])["RecTD"]
-        .sum()
-        .unstack(fill_value=0)
-    )
-
-    for pos in ["WR", "RB", "TE"]:
-        if pos not in receiving_td_dist.columns:
-            receiving_td_dist[pos] = 0
-
-    receiving_td_dist["TotalRecTD"] = (
-        receiving_td_dist["WR"] +
-        receiving_td_dist["RB"] +
-        receiving_td_dist["TE"]
-    )
-
-    for pos in ["WR", "RB", "TE"]:
-        receiving_td_dist[f"{pos}_pct"] = (
-            receiving_td_dist[pos] /
-            receiving_td_dist["TotalRecTD"]
-        ).fillna(0)
-
-    print("AFTER QB3 REDISTRIBUTION - Stafford")
-    print(
-        df3[
-            (df3["Player"] == "Matthew Stafford") &
-            (df3["Team"] == "LAR")
-        ][["Player", "Team", "Depth", "PassYds", "PassTD"]]
-    )
-
-
-    # ---------------------------------------------------------
-    # 4. Reconcile Passing vs Receiving at the TEAM level
-    #
-    # Passing yards should equal receiving yards
-    # Passing TDs should equal receiving TDs
-    # ---------------------------------------------------------
-    for team in df3["Team"].unique():
-
-        team_mask = df3["Team"] == team
-
-        pass_yds = df3.loc[team_mask, "PassYds"].sum()
-        rec_yds = df3.loc[team_mask, "RecYds"].sum()
-
-        pass_td = df3.loc[team_mask, "PassTD"].sum()
-        rec_td = df3.loc[team_mask, "RecTD"].sum()
-
-        # -----------------------------------------------------
-        # Receiving yards adjustment
-        # -----------------------------------------------------
-        if pass_yds > rec_yds:
-           # df3.loc[team_mask, "PassYds"] -= int(pass_yds - rec_yds)
-                pass_yd_diff = int(pass_yds - rec_yds)
-
-                qbs = (
-                    df3[
-                        (df3["Team"] == team) &
-                        (df3["Pos."] == "QB")
-                    ]
-                    .sort_values("Depth")
-                    .head(2)
-                )
-
-                if not qbs.empty:
-
-                    base = pass_yd_diff // len(qbs)
-                    remainder = pass_yd_diff % len(qbs)
-
-                    for i, idx in enumerate(qbs.index):
-
-                        change = base + (1 if i < remainder else 0)
-
-                        df3.loc[idx, "PassYds"] -= change
-        
-        elif rec_yds > pass_yds:
-            rec_yd_diff = int(rec_yds - pass_yds)
-
-            # Get this team's previous-year receiving-yard distribution
-            if team in receiving_dist.index:
-                wr_pct = receiving_dist.loc[team, "WR_pct"]
-                rb_pct = receiving_dist.loc[team, "RB_pct"]
-                te_pct = receiving_dist.loc[team, "TE_pct"]
-            else:
-                wr_pct = 0
-                rb_pct = 0
-                te_pct = 0
-            
-            wrs = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "WR")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            rbs = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "RB")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            tes = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "TE")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            # -----------------------------------------------------
-            # Allocate correction using previous year's
-            # receiving-yard distribution
-            # -----------------------------------------------------
-            if not wrs.empty and not rbs.empty and not tes.empty:
-
-                wr_amount = int(round(rec_yd_diff * wr_pct))
-                rb_amount = int(round(rec_yd_diff * rb_pct))
-
-                # TE gets the remainder so the correction is exact
-                te_amount = rec_yd_diff - wr_amount - rb_amount
-
-            elif not wrs.empty and not rbs.empty:
-
-                wr_amount = int(round(rec_yd_diff * wr_pct))
-                rb_amount = rec_yd_diff - wr_amount
-                te_amount = 0
-
-            elif not wrs.empty and not tes.empty:
-
-                wr_amount = int(round(rec_yd_diff * wr_pct))
-                te_amount = rec_yd_diff - wr_amount
-                rb_amount = 0
-
-            elif not rbs.empty and not tes.empty:
-
-                rb_amount = int(round(rec_yd_diff * rb_pct))
-                te_amount = rec_yd_diff - rb_amount
-                wr_amount = 0
-
-            elif not wrs.empty:
-
-                wr_amount = rec_yd_diff
-                rb_amount = 0
-                te_amount = 0
-
-            elif not rbs.empty:
-
-                wr_amount = 0
-                rb_amount = rec_yd_diff
-                te_amount = 0
-
-            elif not tes.empty:
-
-                wr_amount = 0
-                rb_amount = 0
-                te_amount = rec_yd_diff
-
-            else:
-
-                wr_amount = 0
-                rb_amount = 0
-                te_amount = 0
-
-            # Distribute WR portion
-            if not wrs.empty and wr_amount != 0:
-
-                base = abs(wr_amount) // len(wrs)
-                remainder = abs(wr_amount) % len(wrs)
-
-                for i, idx in enumerate(wrs.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    if wr_amount < 0:
-                        change = -change
-
-                    df3.loc[idx, "RecYds"] -= change
-
-            # Distribute RB portion
-            if not rbs.empty and rb_amount != 0:
-
-                base = abs(rb_amount) // len(rbs)
-                remainder = abs(rb_amount) % len(rbs)
-
-                for i, idx in enumerate(rbs.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    if rb_amount < 0:
-                        change = -change
-
-                    df3.loc[idx, "RecYds"] -= change
-                    
-            # Distribute TE portion
-            if not tes.empty and te_amount != 0:
-
-                base = abs(te_amount) // len(tes)
-                remainder = abs(te_amount) % len(tes)
-
-                for i, idx in enumerate(tes.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    if te_amount < 0:
-                        change = -change
-
-                    df3.loc[idx, "RecYds"] -= change
-                    
-        pass_yds_after = df3.loc[team_mask, "PassYds"].sum()
-        rec_yds_after = df3.loc[team_mask, "RecYds"].sum()
-
-        # -----------------------------------------------------
-        # Receiving TD adjustment
-        # -----------------------------------------------------
-        if pass_td > rec_td:
-
-            pass_td_diff = int(pass_td - rec_td)
-
-            qbs = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "QB")
-                ]
-                .sort_values("Depth")
-                .head(2)
-            )
-
-            if not qbs.empty:
-
-                base = pass_td_diff // len(qbs)
-                remainder = pass_td_diff % len(qbs)
-
-                for i, idx in enumerate(qbs.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    df3.loc[idx, "PassTD"] -= change
-        
-        elif rec_td > pass_td:
-
-            rec_td_diff = int(rec_td - pass_td)
-
-            # -------------------------------------------------
-            # Get this team's previous-year receiving TD
-            # distribution
-            # -------------------------------------------------
-            if team in receiving_td_dist.index:
-
-                wr_pct = receiving_td_dist.loc[team, "WR_pct"]
-                rb_pct = receiving_td_dist.loc[team, "RB_pct"]
-                te_pct = receiving_td_dist.loc[team, "TE_pct"]
-
-            else:
-
-                wr_pct = 0
-                rb_pct = 0
-                te_pct = 0
-
-            # -------------------------------------------------
-            # Get top 3 WRs
-            # -------------------------------------------------
-            wrs = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "WR")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            # -------------------------------------------------
-            # Get top 3 RBs
-            # -------------------------------------------------
-            rbs = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "RB")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            # -------------------------------------------------
-            # Get top 3 TEs
-            # -------------------------------------------------
-            tes = (
-                df3[
-                    (df3["Team"] == team) &
-                    (df3["Pos."] == "TE")
-                ]
-                .sort_values("Depth")
-                .head(3)
-            )
-
-            # -------------------------------------------------
-            # Allocate correction using previous year's
-            # receiving-TD distribution
-            # -------------------------------------------------
-            if not wrs.empty and not rbs.empty and not tes.empty:
-
-                wr_amount = int(round(rec_td_diff * wr_pct))
-                rb_amount = int(round(rec_td_diff * rb_pct))
-
-                # TE gets remainder so correction is exact
-                te_amount = rec_td_diff - wr_amount - rb_amount
-
-            elif not wrs.empty and not rbs.empty:
-
-                wr_amount = int(round(rec_td_diff * wr_pct))
-                rb_amount = rec_td_diff - wr_amount
-                te_amount = 0
-
-            elif not wrs.empty and not tes.empty:
-
-                wr_amount = int(round(rec_td_diff * wr_pct))
-                te_amount = rec_td_diff - wr_amount
-                rb_amount = 0
-
-            elif not rbs.empty and not tes.empty:
-
-                rb_amount = int(round(rec_td_diff * rb_pct))
-                te_amount = rec_td_diff - rb_amount
-                wr_amount = 0
-
-            elif not wrs.empty:
-
-                wr_amount = rec_td_diff
-                rb_amount = 0
-                te_amount = 0
-
-            elif not rbs.empty:
-
-                wr_amount = 0
-                rb_amount = rec_td_diff
-                te_amount = 0
-
-            elif not tes.empty:
-
-                wr_amount = 0
-                rb_amount = 0
-                te_amount = rec_td_diff
-
-            else:
-
-                wr_amount = 0
-                rb_amount = 0
-                te_amount = 0
-
-            # -------------------------------------------------
-            # Reduce WR receiving TDs
-            # -------------------------------------------------
-            if not wrs.empty and wr_amount != 0:
-
-                base = wr_amount // len(wrs)
-                remainder = wr_amount % len(wrs)
-
-                for i, idx in enumerate(wrs.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    df3.loc[idx, "RecTD"] -= change
-
-            # -------------------------------------------------
-            # Reduce RB receiving TDs
-            # -------------------------------------------------
-            if not rbs.empty and rb_amount != 0:
-
-                base = rb_amount // len(rbs)
-                remainder = rb_amount % len(rbs)
-
-                for i, idx in enumerate(rbs.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    df3.loc[idx, "RecTD"] -= change
-
-            # -------------------------------------------------
-            # Reduce TE receiving TDs
-            # -------------------------------------------------
-            if not tes.empty and te_amount != 0:
-
-                base = te_amount // len(tes)
-                remainder = te_amount % len(tes)
-
-                for i, idx in enumerate(tes.index):
-
-                    change = base + (1 if i < remainder else 0)
-
-                    df3.loc[idx, "RecTD"] -= change
-
-    print("AFTER RECONCILIATION - Stafford")
-    print(
-        df3[
-            (df3["Player"] == "Matthew Stafford") &
-            (df3["Team"] == "LAR")
-        ][["Player", "Team", "Depth", "PassYds", "PassTD"]]
-    )
-
-
-    return df3
-
-
-def update_depth_chart(previous_depth, new_roster, off_focus_df, draft_df):
-    off_focus_df = standardize_player_names(off_focus_df)
-    new_roster = standardize_player_names(new_roster)
-    previous_depth = standardize_player_names(previous_depth)
-    df = new_roster.copy()
-    df = df.merge(previous_depth[['Player', 'Pos.', 'Depth', 'TmCatch%', 'Rush%', 'PassYds%']], on=['Player', 'Pos.'], how='left')
-    df = df.rename(columns={'Depth': 'PrevDepth'})
-    df['PrevDepth'] = pd.to_numeric(df['PrevDepth'], errors='coerce').fillna(99)
-    df = df.merge(off_focus_df[['Player', 'Off Focus']], on='Player', how='left')
-    draft_off_focus = {'QB': {1: 10, 2: 9, 3: 7, 4: 5, 5: 3, 6: 1, 7: 0}, 'WR': {1: 85, 2: 60, 3: 40, 4: 10, 5: 5, 6: 0, 7: 0}, 'TE': {1: 65, 2: 50, 3: 35, 4: 20, 5: 10, 6: 5, 7: 0}, 'RB': {1: 200, 2: 150, 3: 125, 4: 100, 5: 75, 6: 50, 7: 25}}
-    draft_info = draft_df[['Player', 'Round', 'Position']].copy()
-    draft_info['Draft Off Focus'] = draft_info.apply(lambda row: draft_off_focus.get(row['Position'], {}).get(row['Round'], 0), axis=1)
-    df = df.merge(draft_info[['Player', 'Round', 'Position', 'Draft Off Focus']], on='Player', how='left')
-    df.loc[df['Off Focus'].isna(), 'Off Focus'] = df.loc[df['Off Focus'].isna(), 'Draft Off Focus']
-    df['Off Focus'] = pd.to_numeric(df['Off Focus'], errors='coerce').fillna(0)
-    df['RBUsage%'] = df['Rush%'].fillna(0) + df['TmCatch%'].fillna(0)
-    results = []
-    for pos, metric in {'QB': 'PassYds%', 'WR': 'TmCatch%', 'TE': 'TmCatch%', 'RB': 'RBUsage%'}.items():
-        temp = df[df['Pos.'] == pos].copy()
-        temp[metric] = temp[metric].fillna(0)
-        temp = temp.sort_values(['Team', 'Off Focus', 'PrevDepth', metric], ascending=[True, False, True, False])
-        temp['Depth'] = temp.groupby('Team').cumcount().add(1)
-        results.append(temp)
-    final_depth_chart = pd.concat(results).sort_values(['Team', 'Pos.', 'Depth']).reset_index(drop=True)
-    return final_depth_chart
-
-
-def apply_manual_depth_overrides(df):
-    df = df.copy()
-    manual_depth = {'Joe Flacco': 2, 
-                    'Joe Burrow': 1, 
-                    'Davis Mills': 2, 
-                    'C.J. Stroud': 1, 
-                    'Justin Fields': 2, 
-                    'Patrick Mahomes': 1, 
-                    'Carson Wentz': 3, 
-                    'Kyler Murray': 1, 
-                    'J.J. McCarthy': 2, 
-                    'Justin Jefferson': 1, 
-                    'Jauan Jennings': 2, 
-                    'Jordan Addison': 3, 
-                    'Jameis Winston': 2, 
-                    'Jaxson Dart': 1, 
-                    'Kyle Pitts': 1, 
-                    'Tyson Bagent': 2, 
-                    'Caleb Williams': 1, 
-                    'Cam Ward': 1, 
-                    'Mitchell Trubisky': 2, 
-                    'Cyrus Allen': 3, 
-                    'Tyquan Thornton': 4, 
-                    'DeVonta Smith': 1, 
-                    'Makai Lemon': 2, 
-                    'Dontayvion Wicks': 3, 
-                    'Kenneth Gainwell': 2, 
-                    'Sean Tucker': 3, 
-                    'Jeremiyah Love': 1, 
-                    'Tyler Allgeier': 2, 
-                    'James Conner': 4, 
-                    'Zonovan Knight': 3, 
-                    'Jonathon Brooks': 2, 
-                    'AJ Dillon': 3, 
-                    'Trevor Etienne': 4, 
-                    'Anthony Tyus III': 5, 
-                    'Deshaun Watson': 1, 
-                    'Dillon Gabriel': 3, 
-                    'Keaton Mitchell': 3, 
-                    'Jaret Patterson': 4, 
-                    'Terrance Ferguson': 1, 
-                    'Max Klare': 4, 
-                    'Rashid Shaheed': 2,
-                    'Tory Horton': 4, 
-                    'Tyjae Spears': 2, 
-                    'Nicholas Singleton': 3, 
-                    'Michael Carter': 4,
-                    'Raheim Sanders': 3,
-                    'Dylan Sampson': 2,
-                    'Marvin Harrison Jr.': 1,
-                    'Michael Wilson': 2
-                    }
-    df['Depth'] = df['Player'].map(manual_depth).fillna(df['Depth'])
-    df['Depth'] = df['Depth'].astype(int)
-    df = df.sort_values(['Team', 'Pos.', 'Depth']).reset_index(drop=True)
-    return df
-
-
-def preseasonuseful1(dflist, totalstats, individualtotals):
-    if not isinstance(dflist, list):
-        raise TypeError("Expected a list of dataframes")
-    for file in dflist:
-        if not isinstance(file, pd.DataFrame):
-            raise TypeError(f"List should contain pandas DataFrames. Got {type(file)}: {file}")
-    useful_columns = ['Team', 'Player', 'Pos.', 'Age', 'G', 'PassAtt', 'PassAttStDev', 'PassAtt%', 'PassAtt%StDev', 'Rec', 'RecStDev', 'Rec%', 'Rec%StDev', 'RushAtt', 'RushStDev', 'Rush%', 'Rush%StDev', 'PassYdsperAtt', 'PassYdsperAttStDev', 'PassTDperAtt', 'PassTDperAttStDev', 'IntperAtt', 'IntperAttStDev', 'RecYdsperAtt', 'RecYdsperAttStDev', 'RecTDperAtt', 'RecTDperAttStDev', 'RushYdsperAtt', 'RushYdsperAttStDev', 'RushTDperAtt', 'RushTDperAttStDev']
-    existing_columns = [col for col in useful_columns if col in totalstats.columns and col not in ['G', 'PassAttStDev', 'PassAtt%', 'PassAtt%StDev', 'RecStDev', 'Rec%', 'Rec%StDev', 'RushStDev', 'Rush%', 'Rush%StDev', 'PassYdsperAtt', 'PassYdsperAttStDev', 'PassTDperAtt', 'PassTDperAttStDev', 'IntperAtt', 'IntperAttStDev', 'RecYdsperAtt', 'RecYdsperAttStDev', 'RecTDperAtt', 'RecTDperAttStDev', 'RushYdsperAtt', 'RushYdsperAttStDev', 'RushTDperAtt', 'RushTDperAttStDev']]
-    Useful = totalstats[existing_columns].copy()
-
-    calculated_columns = ['G', 'PassAttStDev', 'PassAtt%', 'PassAtt%StDev', 'RecStDev', 'Rec%', 'Rec%StDev', 'RushStDev', 'Rush%', 'Rush%StDev', 'PassYdsperAtt', 'PassYdsperAttStDev', 'PassTDperAtt', 'PassTDperAttStDev', 'IntperAtt', 'IntperAttStDev', 'RecYdsperAtt', 'RecYdsperAttStDev', 'RecTDperAtt', 'RecTDperAttStDev', 'RushYdsperAtt', 'RushYdsperAttStDev', 'RushTDperAtt', 'RushTDperAttStDev']
-    for col in calculated_columns:
-        if col not in Useful.columns:
-            Useful[col] = 0.0
-    stat_fields = ['PassAtt', 'PassYds', 'PassTD', 'Int', 'Rec', 'RecYds', 'RecTD', 'RushAtt', 'RushYds', 'RushTD']
-    player_stats = defaultdict(lambda: defaultdict(list))
-    player_games_played = defaultdict(int)
-    for df in dflist:
-        if 'Player' not in df.columns:
-            continue
-        players_in_game = set()
-        for row in df.itertuples(index=False):
-            player = getattr(row, 'Player')
-            players_in_game.add(player)
-            stats = {}
-            for stat in stat_fields:
-                if hasattr(row, stat):
-                    value = getattr(row, stat)
-                    stats[stat] = value if pd.notnull(value) else 0
-                else:
-                    stats[stat] = 0
-            for stat in ['PassAtt', 'Rec', 'RushAtt']:
-                player_stats[player][stat].append(stats[stat])
-            if stats['PassAtt'] != 0:
-                player_stats[player]['PassYdsperAtt'].append(stats['PassYds'] / stats['PassAtt'])
-                player_stats[player]['PassTDperAtt'].append(stats['PassTD'] / stats['PassAtt'])
-                player_stats[player]['IntperAtt'].append(stats['Int'] / stats['PassAtt'])
-            else:
-                player_stats[player]['PassYdsperAtt'].append(0)
-                player_stats[player]['PassTDperAtt'].append(0)
-                player_stats[player]['IntperAtt'].append(0)
-            if stats['Rec'] != 0:
-                player_stats[player]['RecYdsperAtt'].append(stats['RecYds'] / stats['Rec'])
-                player_stats[player]['RecTDperAtt'].append(stats['RecTD'] / stats['Rec'])
-            else:
-                player_stats[player]['RecYdsperAtt'].append(0)
-                player_stats[player]['RecTDperAtt'].append(0)
-            if stats['RushAtt'] != 0:
-                player_stats[player]['RushYdsperAtt'].append(stats['RushYds'] / stats['RushAtt'])
-                player_stats[player]['RushTDperAtt'].append(stats['RushTD'] / stats['RushAtt'])
-            else:
-                player_stats[player]['RushYdsperAtt'].append(0)
-                player_stats[player]['RushTDperAtt'].append(0)
-        for player in players_in_game:
-            player_games_played[player] += 1
-    individualtotals = individualtotals.set_index('Player')
-    def get_stdev(values):
-        if len(values) >= 2:
-            return np.std(values, ddof=1)
-        return 0
-    rate_columns = ['PassYdsperAtt', 'PassTDperAtt', 'IntperAtt', 'RecYdsperAtt', 'RecTDperAtt', 'RushYdsperAtt', 'RushTDperAtt']
-    for i, row in Useful.iterrows():
-        player = row['Player']
-        team = row['Team']
-        Useful.at[i, 'G'] = player_games_played.get(player, 0)
-        Useful.at[i, 'PassAttStDev'] = get_stdev(player_stats[player]['PassAtt'])
-        Useful.at[i, 'RecStDev'] = get_stdev(player_stats[player]['Rec'])
-        Useful.at[i, 'RushStDev'] = get_stdev(player_stats[player]['RushAtt'])
-        team_pass_att = individualtotals.at[player, 'TeamTotalPassAtt'] if player in individualtotals.index and 'TeamTotalPassAtt' in individualtotals.columns else 0
-        team_rec = individualtotals.at[player, 'TeamTotalRec'] if player in individualtotals.index and 'TeamTotalRec' in individualtotals.columns else 0
-        team_rush_att = individualtotals.at[player, 'TeamTotalRushAtt'] if player in individualtotals.index and 'TeamTotalRushAtt' in individualtotals.columns else 0
-        Useful.at[i, 'PassAtt%'] = row['PassAtt'] / team_pass_att if team_pass_att != 0 else 0
-        Useful.at[i, 'Rec%'] = row['Rec'] / team_rec if team_rec != 0 else 0
-        Useful.at[i, 'Rush%'] = row['RushAtt'] / team_rush_att if team_rush_att != 0 else 0
-        Useful.at[i, 'PassAtt%StDev'] = get_stdev([x / team_pass_att if team_pass_att != 0 else 0 for x in player_stats[player]['PassAtt']])
-        Useful.at[i, 'Rec%StDev'] = get_stdev([x / team_rec if team_rec != 0 else 0 for x in player_stats[player]['Rec']])
-        Useful.at[i, 'Rush%StDev'] = get_stdev([x / team_rush_att if team_rush_att != 0 else 0 for x in player_stats[player]['RushAtt']])
-        for rate in rate_columns:
-            values = player_stats[player][rate]
-            Useful.at[i, rate] = np.mean(values) if len(values) > 0 else 0
-            Useful.at[i, f'{rate}StDev'] = get_stdev(values)
-    Useful = Useful[useful_columns]
-    return Useful
-
-
-def preseasonuseful(dflist, week, schedule, totalstats, individualtotals):
+def preseasonuseful(dflist, totalstats, individualtotals):
     
     if not isinstance(dflist, list):
         raise TypeError("Expected a list of dataframes")
@@ -1518,328 +245,124 @@ def preseasonuseful(dflist, week, schedule, totalstats, individualtotals):
     return Useful
 
 
-def apply_depth_limits(useful):
-    depth_limits = {'QB': 2, 'RB': 3, 'TE': 3, 'WR': 5}
-    useful = useful.copy()
-    useful['DepthNumeric'] = pd.to_numeric(useful['Depth'], errors='coerce')
-    keep = ~useful['Pos.'].isin(depth_limits) | (useful['DepthNumeric'] <= useful['Pos.'].map(depth_limits))
-    useful = useful.loc[keep].drop(columns='DepthNumeric').reset_index(drop=True)
-    return useful
+def get_efficiency(Useful):
+    Efficiency = Useful[["Player"]].copy()
+    Efficiency["PassYds/Att"] = Useful["PassYds"] / Useful["PassAtt"]
+    Efficiency["PassTD/Att"] = Useful["PassTD"] / Useful["PassAtt"]
+    Efficiency["RecYds/Rec"] = Useful["RecYds"] / Useful["Rec"]
+    Efficiency["RecTD/Rec"] = Useful["RecTD"] / Useful["Rec"]
+    Efficiency["RushYds/Att"] = Useful["RushYds"] / Useful["RushAtt"]
+    Efficiency["RushTD/Att"] = Useful["RushTD"] / Useful["RushAtt"]
+    return Efficiency.replace([float("inf"),float("-inf")],0).fillna(0)
 
 
-def designate_rookies(useful):
-    useful = useful.copy()
-    stat_columns = ['G', 'PassAtt', 'PassAttStDev', 'PassAttperGame', 'PassAtt%', 'PassAtt%StDev', 'Rec', 'RecStDev', 'RecperGame', 'Rec%', 'Rec%StDev', 'RushAtt', 'RushStDev', 'RushAttperGame', 'Rush%', 'Rush%StDev', 'PassYdsperAtt', 'PassYdsperAttStDev', 'PassTDperAtt', 'PassTDperAttStDev', 'IntperAtt', 'IntperAttStDev', 'RecYdsperAtt', 'RecYdsperAttStDev', 'RecTDperAtt', 'RecTDperAttStDev', 'RushYdsperAtt', 'RushYdsperAttStDev', 'RushTDperAtt', 'RushTDperAttStDev']
-    manual_rookies = ['Deshaun Watson']
-    useful['Rookie'] = ((useful['Age'] < 25) & (useful[stat_columns].fillna(0) == 0).all(axis=1)).astype(int)
-    useful.loc[useful['Player'].isin(manual_rookies), 'Rookie'] = 1
-    return useful
-
-
-def assign_rookie_rates(Useful):
-    Useful = Useful.copy()
-    rate_columns = ['PassAttperGame', 'RecperGame', 'RushAttperGame', 'PassYdsperAtt', 'PassTDperAtt', 'IntperAtt', 'RecYdsperAtt', 'RecTDperAtt', 'RushYdsperAtt', 'RushTDperAtt']
-    stdev_columns = ['PassAttStDev', 'RecStDev', 'RushStDev', 'PassYdsperAttStDev', 'PassTDperAttStDev', 'IntperAttStDev', 'RecYdsperAttStDev', 'RecTDperAttStDev', 'RushYdsperAttStDev', 'RushTDperAttStDev']
-    for pos in Useful['Pos.'].unique():
-        historical = Useful[(Useful['Pos.'] == pos) & (Useful['Rookie'] == 0)]
-        rookies = Useful[(Useful['Pos.'] == pos) & (Useful['Rookie'] == 1)]
+def assign_rookie_rates(df):
+    df = df.copy()
+    rate_columns = ["PassYds/Att","PassTD/Att","RecYds/Rec","RecTD/Rec","RushYds/Att","RushTD/Att"]
+    for pos in df["Pos."].unique():
+        historical = df[(df["Pos."] == pos) & (df["Rookie"] == 0)]
+        rookies = df[(df["Pos."] == pos) & (df["Rookie"] == 1)]
         if len(rookies) == 0 or len(historical) == 0:
             continue
         for rate in rate_columns:
-            average_rate = pd.to_numeric(historical[rate], errors='coerce').replace([np.inf, -np.inf], np.nan).dropna().mean()
+            average_rate = pd.to_numeric(historical[rate], errors="coerce").replace([np.inf,-np.inf],np.nan).dropna().mean()
             if pd.isna(average_rate):
                 average_rate = 0.0
-            Useful.loc[rookies.index, rate] = average_rate
-        for stdev in stdev_columns:
-            average_stdev = pd.to_numeric(historical[stdev], errors='coerce').replace([np.inf, -np.inf], np.nan).dropna().mean()
-            if pd.isna(average_stdev):
-                average_stdev = 0.0
-            Useful.loc[rookies.index, stdev] = average_stdev
-    return Useful
+            df.loc[rookies.index, rate] = average_rate
+    return df
 
 
-def adjust_qb_role_changes(Useful):
-    Useful = Useful.copy()
-    for team, team_df in Useful.groupby('Team'):
-        qbs = team_df[team_df['Pos.'] == 'QB'].copy()
-        if len(qbs) == 0:
-            continue
-        qbs['DepthNumeric'] = pd.to_numeric(qbs['Depth'], errors='coerce')
-        qb1 = qbs[qbs['DepthNumeric'] == 1]
-        if len(qb1) == 0:
-            continue
-        qb1_idx = qb1.index[0]
-        qb1_games = pd.to_numeric(Useful.at[qb1_idx, 'G'], errors='coerce')
-        qb1_games = 0 if pd.isna(qb1_games) else qb1_games
-        backup_games = min(3, max(0, 17 - qb1_games))
-        for idx in qbs.index:
-            depth = pd.to_numeric(Useful.at[idx, 'Depth'], errors='coerce')
-            if pd.isna(depth) or depth <= 1:
+def build_depth_chart(df, year, output_dir='CSVs'):
+    df = df.copy()
+    df['Depth'] = pd.NA
+    df['RBUsage%'] = df['Rush%'] + df['TmCatch%']
+    rank_metrics = {'QB': 'PassYds%', 'WR': 'TmCatch%', 'TE': 'TmCatch%', 'RB': 'RBUsage%'}
+    for pos, metric in rank_metrics.items():
+        mask = df['Pos.'] == pos
+        ranked = df.loc[mask].sort_values(['Team', metric], ascending=[True, False]).groupby('Team').cumcount().add(1)
+        df.loc[ranked.index, 'Depth'] = ranked.astype(int)
+    df = df.sort_values(['Team', 'Pos.', 'Depth', 'Player'])
+    filename = f'{output_dir}/depth_chart_{year}.csv'
+    df.to_csv(filename, index=False)
+    print(f'Depth chart saved to {filename}')
+    return df
+
+
+def get_nfl_draft(year):
+    """
+    Pull QB, RB, WR, and TE selections from the specified NFL Draft
+    using ESPN's API.
+
+    Parameters
+    ----------
+    year : int or str
+        NFL Draft year.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Drafted QB, RB, WR, and TE players.
+    """
+
+    headers = {"User-Agent": "Mozilla/5.0"}
+    rounds_url = (f"https://sports.core.api.espn.com/v2/" f"sports/football/leagues/nfl/seasons/{year}/draft/rounds")
+    response = requests.get(rounds_url, headers=headers, timeout=20)
+    response.raise_for_status()
+    rounds_data = response.json()
+    results = []
+    for draft_round in rounds_data.get("items", []):
+        round_number = draft_round.get("number")
+        for pick in draft_round.get("picks", []):
+            athlete = pick.get("athlete", {})
+            # ESPN sometimes returns an athlete as a $ref
+            athlete_url = athlete.get("$ref")
+            if not athlete_url:
                 continue
-            Useful.at[idx, 'PassAttperGame'] = pd.to_numeric(Useful.at[idx, 'PassAttperGame'], errors='coerce')
-            if pd.isna(Useful.at[idx, 'PassAttperGame']):
-                Useful.at[idx, 'PassAttperGame'] = 0.0
-            Useful.at[idx, 'PassAttperGame'] *= backup_games / 17
-    return Useful
-
-
-def adjust_rookie_percentages(Useful):
-    Useful = Useful.copy()
-    percentage_columns = ['PassAtt%', 'Rec%', 'Rush%']
-    for team, team_df in Useful.groupby('Team'):
-        for percentage_column in percentage_columns:
-            team_df[percentage_column] = pd.to_numeric(team_df[percentage_column], errors='coerce').fillna(0)
-            rookies = team_df[team_df['Rookie'] == 1].copy()
-            historical = team_df[team_df['Rookie'] == 0].copy()
-            if len(rookies) == 0 or len(historical) == 0:
+            # Convert ESPN's http reference to https
+            athlete_url = athlete_url.replace("http://","https://")
+            try:
+                player_response = requests.get(athlete_url, headers=headers, timeout=20)
+                player_response.raise_for_status()
+                player = player_response.json()
+            except requests.RequestException:
                 continue
-            historical = historical.sort_values(percentage_column, ascending=False)
-            percentages = historical[percentage_column].tolist()
-            rookies = rookies.sort_values('Depth')
-            for rookie_idx in rookies.index:
-                rookie_depth = pd.to_numeric(team_df.loc[rookie_idx, 'Depth'], errors='coerce')
-                if pd.isna(rookie_depth):
-                    continue
-                rookie_depth = int(rookie_depth)
-                if rookie_depth < 1:
-                    continue
-                insert_position = rookie_depth - 1
-                if insert_position < len(percentages):
-                    rookie_percentage = percentages[insert_position]
-                else:
-                    rookie_percentage = 0
-                percentages.insert(insert_position, rookie_percentage)
-            percentages = np.array(percentages[:len(team_df)], dtype=float)
-            if percentages.sum() > 0:
-                percentages = percentages / percentages.sum()
-            ranked_players = team_df.sort_values(percentage_column, ascending=False).copy()
-            for i, idx in enumerate(ranked_players.index):
-                if i < len(percentages):
-                    Useful.loc[idx, percentage_column] = percentages[i]
-    return Useful
-
-
-def limit_preseason_tds(df, depth_col='Depth', pos_col='Pos.'):
-    result = df.copy()
-    receiving_td_limits = {'Los Angeles Rams': 46, 'Cincinnati Bengals': 36, 'Detroit Lions': 35, 'San Francisco 49ers': 33, 'Dallas Cowboys': 31, 'New England Patriots': 31, 'Arizona Cardinals': 29, 'Buffalo Bills': 29, 'Jacksonville Jaguars': 29, 'Chicago Bears': 28, 'Green Bay Packers': 26, 'Los Angeles Chargers': 26, 'Philadelphia Eagles': 26, 'Pittsburgh Steelers': 26, 'Tampa Bay Buccaneers': 26, 'Denver Broncos': 25, 'Indianapolis Colts': 25, 'Seattle Seahawks': 25, 'Carolina Panthers': 24, 'Houston Texans': 24, 'Baltimore Ravens': 23, 'Kansas City Chiefs': 23, 'Miami Dolphins': 23, 'New York Giants': 21, 'Las Vegas Raiders': 20, 'Atlanta Falcons': 19, 'New Orleans Saints': 19, 'Washington Commanders': 18, 'Minnesota Vikings': 16, 'Cleveland Browns': 15, 'New York Jets': 15, 'Tennessee Titans': 15}
-    rushing_td_limits = {'Buffalo Bills': 30, 'Indianapolis Colts': 27, 'Baltimore Ravens': 23, 'Jacksonville Jaguars': 22, 'New England Patriots': 22, 'New York Giants': 22, 'Detroit Lions': 21, 'Washington Commanders': 20, 'Chicago Bears': 19, 'Seattle Seahawks': 19, 'Dallas Cowboys': 18, 'Denver Broncos': 18, 'Green Bay Packers': 18, 'Atlanta Falcons': 17, 'Los Angeles Rams': 17, 'Philadelphia Eagles': 17, 'Pittsburgh Steelers': 17, 'Kansas City Chiefs': 16, 'Minnesota Vikings': 15, 'San Francisco 49ers': 15, 'Miami Dolphins': 15, 'Tampa Bay Buccaneers': 14, 'Cincinnati Bengals': 13, 'New York Jets': 11, 'Cleveland Browns': 11, 'Los Angeles Chargers': 10, 'Arizona Cardinals': 10, 'Carolina Panthers': 9, 'Houston Texans': 9, 'New Orleans Saints': 9, 'Tennessee Titans': 9, 'Las Vegas Raiders': 5}
-    receiving_order = [('TE', 3), ('WR', 5), ('WR', 4), ('RB', 3), ('TE', 2), ('WR', 3), ('RB', 2), ('WR', 2), ('RB', 1), ('TE', 1), ('WR', 1)]
-    rushing_order = [('TE', 3), ('TE', 2), ('TE', 1), ('WR', 5), ('WR', 4), ('WR', 3), ('WR', 2), ('RB', 3), ('WR', 1), ('RB', 2), ('RB', 1)]
-    for team in result['Team'].dropna().unique():
-        team_mask = result['Team'].eq(team)
-        if team in receiving_td_limits:
-            maximum = receiving_td_limits[team]
-            projected_rec = result.loc[team_mask, 'RecperGame'] * 17 * result.loc[team_mask, 'RecTDperAtt']
-            current_total = projected_rec.sum()
-            amount_to_remove = current_total - maximum
-            if amount_to_remove > 0:
-                for position, depth in receiving_order:
-                    if amount_to_remove <= 0:
-                        break
-                    player_mask = team_mask & result[pos_col].eq(position) & result[depth_col].eq(depth)
-                    for idx in result.index[player_mask]:
-                        if amount_to_remove <= 0:
-                            break
-                        rec_per_game = result.at[idx, 'RecperGame']
-                        rate = result.at[idx, 'RecTDperAtt']
-                        if pd.isna(rec_per_game) or pd.isna(rate) or rec_per_game <= 0 or rate <= 0:
-                            continue
-                        projected_receptions = rec_per_game * 17
-                        player_tds = projected_receptions * rate
-                        removal = min(player_tds, amount_to_remove)
-                        new_tds = player_tds - removal
-                        result.at[idx, 'RecTDperAtt'] = new_tds / projected_receptions
-                        amount_to_remove -= removal
-        if team in rushing_td_limits:
-            maximum = rushing_td_limits[team]
-            projected_rush = result.loc[team_mask, 'RushAttperGame'] * 17 * result.loc[team_mask, 'RushTDperAtt']
-            current_total = projected_rush.sum()
-            amount_to_remove = current_total - maximum
-            if amount_to_remove > 0:
-                for position, depth in rushing_order:
-                    if amount_to_remove <= 0:
-                        break
-                    player_mask = team_mask & result[pos_col].eq(position) & result[depth_col].eq(depth)
-                    for idx in result.index[player_mask]:
-                        if amount_to_remove <= 0:
-                            break
-                        rush_per_game = result.at[idx, 'RushAttperGame']
-                        rate = result.at[idx, 'RushTDperAtt']
-                        if pd.isna(rush_per_game) or pd.isna(rate) or rush_per_game <= 0 or rate <= 0:
-                            continue
-                        projected_attempts = rush_per_game * 17
-                        player_tds = projected_attempts * rate
-                        removal = min(player_tds, amount_to_remove)
-                        new_tds = player_tds - removal
-                        result.at[idx, 'RushTDperAtt'] = new_tds / projected_attempts
-                        amount_to_remove -= removal
-    return result
-
-
-def reduce_td_peratt_by_depth(df, depth_col='Depth'):
-    result = df.copy()
-    reductions = {1: 0.90, 2: 0.80, 3: 0.70, 4: 0.50, 5: 0.20}
-    td_columns = ['PassTDperAtt', 'RecTDperAtt', 'RushTDperAtt']
-    for depth, multiplier in reductions.items():
-        mask = result[depth_col].eq(depth)
-        result.loc[mask, td_columns] = result.loc[mask, td_columns] * multiplier
-    return result
-
-
-def preseason_adjustments(Useful):
-    qb_role_changes = ['Shedeur Sanders', 'Kirk Cousins']
-    depth_limits = {'QB': 2, 'RB': 3, 'TE': 3, 'WR': 5}
-    rate_columns = ['PassYdsperAtt', 'PassTDperAtt', 'IntperAtt', 'RecYdsperAtt', 'RecTDperAtt', 'RushYdsperAtt', 'RushTDperAtt']
-    stdev_map = {'PassYdsperAtt': 'PassYdsperAttStDev', 'PassTDperAtt': 'PassTDperAttStDev', 'IntperAtt': 'IntperAttStDev', 'RecYdsperAtt': 'RecYdsperAttStDev', 'RecTDperAtt': 'RecTDperAttStDev', 'RushYdsperAtt': 'RushYdsperAttStDev', 'RushTDperAtt': 'RushTDperAttStDev'}
-    opportunity_map = {'QB': ['PassAtt/G'], 'RB': ['RushAtt/G', 'Rec/G'], 'WR': ['Rec/G', 'RushAtt/G'], 'TE': ['Rec/G', 'RushAtt/G']}
-    position_targets = {'QB': {'PassAtt/G': 550 / 17}, 'RB': {'RushAtt/G': 455 / 17, 'Rec/G': 73 / 17}, 'WR': {'Rec/G': 188 / 17}, 'TE': {'Rec/G': 90 / 17}}
-    Useful = Useful.copy().fillna(0)
-    Useful['G'] = pd.to_numeric(Useful['G'], errors='coerce').fillna(0)
-    Useful['PassAtt'] = pd.to_numeric(Useful['PassAtt'], errors='coerce').fillna(0).astype(float)
-    Useful['RushAtt'] = pd.to_numeric(Useful['RushAtt'], errors='coerce').fillna(0).astype(float)
-    Useful['Rec'] = pd.to_numeric(Useful['Rec'], errors='coerce').fillna(0).astype(float)
-    Useful['PassAtt/G'] = np.where(Useful['G'] > 0, Useful['PassAtt'] / Useful['G'], 0.0)
-    Useful['RushAtt/G'] = np.where(Useful['G'] > 0, Useful['RushAtt'] / Useful['G'], 0.0)
-    Useful['Rec/G'] = np.where(Useful['G'] > 0, Useful['Rec'] / Useful['G'], 0.0)
-    for col in rate_columns:
-        if col not in Useful.columns:
-            Useful[col] = 0.0
-        Useful[col] = pd.to_numeric(Useful[col], errors='coerce').fillna(0).astype(float)
-        if stdev_map[col] not in Useful.columns:
-            Useful[stdev_map[col]] = 0.0
-        Useful[stdev_map[col]] = pd.to_numeric(Useful[stdev_map[col]], errors='coerce').fillna(0).astype(float)
-    for team, team_df in Useful.groupby('Team'):
-        for pos, max_depth in depth_limits.items():
-            pos_df = team_df[team_df['Pos.'] == pos].copy()
-            if len(pos_df) == 0:
+            position = player.get("position", {})
+            if isinstance(position, dict):
+                position_name = position.get("abbreviation")
+            else:
+                position_name = position
+            # Only keep QB, RB, WR, TE
+            if position_name not in ["QB", "RB", "WR", "TE"]:
                 continue
-            depth_numeric = pd.to_numeric(pos_df['Depth'], errors='coerce')
-            eligible = pos_df[depth_numeric <= max_depth].copy()
-            removed = pos_df[depth_numeric > max_depth].copy()
-            if len(eligible) == 0:
-                continue
-            historical = eligible[eligible['G'] > 0].copy()
-            rookies = eligible[eligible['G'] == 0].copy()
-            for rate in rate_columns:
-                if len(rookies) == 0:
-                    continue
-                if rate.startswith('Pass'):
-                    weight_col = 'PassAtt'
-                elif rate.startswith('Rec'):
-                    weight_col = 'Rec'
-                else:
-                    weight_col = 'RushAtt'
-                valid = historical[pd.to_numeric(historical[weight_col], errors='coerce').fillna(0) > 0]
-                if len(valid) > 0:
-                    values = pd.to_numeric(valid[rate], errors='coerce').fillna(0).to_numpy()
-                    weights = pd.to_numeric(valid[weight_col], errors='coerce').fillna(0).to_numpy()
-                    weighted_rate = np.average(values, weights=weights)
-                    weighted_variance = np.average((values - weighted_rate) ** 2, weights=weights)
-                    weighted_stdev = np.sqrt(weighted_variance)
-                else:
-                    weighted_rate = 0.0
-                    weighted_stdev = 0.0
-                Useful.loc[rookies.index, rate] = weighted_rate
-                Useful.loc[rookies.index, stdev_map[rate]] = weighted_stdev
-            for opportunity in opportunity_map[pos]:
-                if len(removed) > 0:
-                    for idx in removed.index:
-                        removed_value = pd.to_numeric(Useful.at[idx, opportunity], errors='coerce')
-                        if pd.isna(removed_value):
-                            removed_value = 0.0
-                        redistribute = True
-                        if pos == 'QB' and opportunity == 'PassAtt/G' and removed_value > 5:
-                            redistribute = False
-                        if redistribute and removed_value > 0:
-                            share = removed_value / len(eligible)
-                            Useful.loc[eligible.index, opportunity] = pd.to_numeric(Useful.loc[eligible.index, opportunity], errors='coerce').fillna(0) + share
-                        Useful.at[idx, opportunity] = 0.0
-            if pos == 'QB':
-                qb1_candidates = eligible[pd.to_numeric(eligible['Depth'], errors='coerce') == 1]
-                if len(qb1_candidates) > 0:
-                    qb1_idx = qb1_candidates.index[0]
-                    qb1_pass_att_g = pd.to_numeric(Useful.at[qb1_idx, 'PassAtt/G'], errors='coerce')
-                    if pd.isna(qb1_pass_att_g):
-                        qb1_pass_att_g = 0.0
-                    if qb1_pass_att_g < 15:
-                        qb_target = position_targets['QB']['PassAtt/G']
-                        qb1_adjustment = 0.80 * max(qb_target - qb1_pass_att_g, 0)
-                        Useful.at[qb1_idx, 'PassAtt/G'] = qb1_pass_att_g + qb1_adjustment
-            if len(rookies) > 0:
-                for opportunity, target in position_targets[pos].items():
-                    if pos == 'QB' and opportunity == 'PassAtt/G':
-                        qb_pool = team_df[team_df['Pos.'] == 'QB'].copy()
-                        qb_pool['DepthNumeric'] = pd.to_numeric(qb_pool['Depth'], errors='coerce')
-                        qb_pool['PassAtt/G'] = pd.to_numeric(qb_pool['PassAtt/G'], errors='coerce').fillna(0)
-                        historical_opportunity_total = 0.0
-                        for idx in qb_pool.index:
-                            depth = qb_pool.at[idx, 'DepthNumeric']
-                            attempts_per_game = qb_pool.at[idx, 'PassAtt/G']
-                            games = pd.to_numeric(qb_pool.at[idx, 'G'], errors='coerce')
-                            if pd.isna(games):
-                                games = 0
-                            if games <= 0:
-                                continue
-                            if depth > 2 and attempts_per_game > 5:
-                                continue
-                            contribution = attempts_per_game
-                            player_name = qb_pool.at[idx, 'Player']
-                            if player_name in qb_role_changes:
-                                contribution *= 3 / 17
-                            historical_opportunity_total += contribution
-                    else:
-                        historical_opportunity_total = pd.to_numeric(historical[opportunity], errors='coerce').fillna(0).sum()
-                    rookie_remainder = max(target - historical_opportunity_total, 0)
-                    if len(rookies) == 1:
-                        Useful.loc[rookies.index, opportunity] = rookie_remainder
-                    else:
-                        rookie_depths = pd.to_numeric(rookies['Depth'], errors='coerce').fillna(max_depth).clip(lower=1)
-                        weights = 1 / rookie_depths
-                        weights = weights / weights.sum()
-                        Useful.loc[rookies.index, opportunity] = rookie_remainder * weights
-            statistical_columns = [col for col in Useful.columns if col not in ['Team', 'Player', 'Pos.', 'Age', 'Depth']]
-            if len(removed) > 0:
-                Useful.loc[removed.index, statistical_columns] = 0.0
-    Useful['PassYds'] = pd.to_numeric(Useful['PassAtt/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['PassYdsperAtt'], errors='coerce').fillna(0)
-    Useful['PassTD'] = pd.to_numeric(Useful['PassAtt/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['PassTDperAtt'], errors='coerce').fillna(0)
-    Useful['Int'] = pd.to_numeric(Useful['PassAtt/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['IntperAtt'], errors='coerce').fillna(0)
-    Useful['RecYds'] = pd.to_numeric(Useful['Rec/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['RecYdsperAtt'], errors='coerce').fillna(0)
-    Useful['RecTD'] = pd.to_numeric(Useful['Rec/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['RecTDperAtt'], errors='coerce').fillna(0)
-    Useful['RushYds'] = pd.to_numeric(Useful['RushAtt/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['RushYdsperAtt'], errors='coerce').fillna(0)
-    Useful['RushTD'] = pd.to_numeric(Useful['RushAtt/G'], errors='coerce').fillna(0) * pd.to_numeric(Useful['RushTDperAtt'], errors='coerce').fillna(0)
-    Useful = Useful.fillna(0)
-    return Useful
+            college = player.get("college", {})
+            if isinstance(college, dict):
+                school = college.get("name")
+            else:
+                school = college
+            results.append({
+                "Draft_Year": year,
+                "Round": round_number,
+                "Player": player.get("fullName"),
+                "School": school,
+                "Position": position_name
+            })
 
+    if not results:
+        raise RuntimeError(f"No NFL draft data was returned for {year}.")
 
-def balance_passing_receiving(PreS):
-    PreS = PreS.copy()
-    numeric_columns = ['PassAtt', 'PassYds', 'PassTD', 'Rec', 'RecYds', 'RecTD']
-    for col in numeric_columns:
-        PreS[col] = pd.to_numeric(PreS[col], errors='coerce').fillna(0.0)
-    for team, team_df in PreS.groupby('Team'):
-        pass_yards_total = team_df['PassYds'].sum()
-        rec_yards_total = team_df['RecYds'].sum()
-        average_yards = (pass_yards_total + rec_yards_total) / 2
-        if pass_yards_total > 0:
-            pass_yards_ratio = average_yards / pass_yards_total
-            pass_att_ratio = 1 + ((pass_yards_ratio - 1) * 0.5)
-            PreS.loc[team_df.index, 'PassYds'] = team_df['PassYds'] * pass_yards_ratio
-            PreS.loc[team_df.index, 'PassAtt'] = team_df['PassAtt'] * pass_att_ratio
-        if rec_yards_total > 0:
-            rec_yards_ratio = average_yards / rec_yards_total
-            PreS.loc[team_df.index, 'RecYds'] = team_df['RecYds'] * rec_yards_ratio
-            PreS.loc[team_df.index, 'Rec'] = team_df['Rec'] * rec_yards_ratio
-        pass_td_total = team_df['PassTD'].sum()
-        rec_td_total = team_df['RecTD'].sum()
-        average_tds = (pass_td_total + rec_td_total) / 2
-        if pass_td_total > 0:
-            pass_td_ratio = average_tds / pass_td_total
-            PreS.loc[team_df.index, 'PassTD'] = team_df['PassTD'] * pass_td_ratio
-        if rec_td_total > 0:
-            rec_td_ratio = average_tds / rec_td_total
-            PreS.loc[team_df.index, 'RecTD'] = team_df['RecTD'] * rec_td_ratio
-    PreS = PreS.round(1)
-    return PreS
+    df = pd.DataFrame(results)
+
+    df = df.drop_duplicates()
+
+    df = df[["Draft_Year", "Round", "Player", "School", "Position"]]
+
+    filename = f"CSVs/nfl_draft_{year}.csv"
+
+    df.to_csv(filename,index=False)
+
+    print("NFL Draft completed")
+
+    return df
 
 
 def PreSdataframe1(useful, teamtotals, week, schedule):
@@ -2604,37 +1127,6 @@ def individualtotals(dflist):
                 total_ind_rush_yards += df.loc[df['Team'] == player_team, 'RushYds'].sum()
                 total_ind_rush_td += df.loc[df['Team'] == player_team, 'RushTD'].sum()
 
-        
-        # for df in dflist:
-        #     if player in df['Player'].values:
-        #         # Get the player's team (assumes 1 team per player per df)
-        #         player_team = df.loc[df['Player'] == player, 'Team'].iloc[0]
-        #         player_pos = df.loc[df['Player'] == player, 'Pos.'].iloc[0]
-
-        #         #ind_total_PA = df.loc[df['Team'] == player_team, 'PassAtt'].sum()
-        #         ind_total_PA = df.loc[(df['Player'] == player) & (df['Team'] == player_team),'PassAtt'].sum()
-        #         ind_total_PY = df.loc[df['Team'] == player_team, 'PassYds'].sum()
-        #         ind_total_PT = df.loc[df['Team'] == player_team, 'PassTD'].sum()
-        #         ind_total_int = df.loc[df['Team'] == player_team, 'Int'].sum()
-        #         ind_total_T = df.loc[df['Team'] == player_team, 'Tgt'].sum()
-        #         ind_total_R = df.loc[df['Team'] == player_team, 'Rec'].sum()
-        #         ind_total_RY = df.loc[df['Team'] == player_team, 'RecYds'].sum()
-        #         ind_total_RT = df.loc[df['Team'] == player_team, 'RecTD'].sum()
-        #         ind_total_Ru = df.loc[df['Team'] == player_team, 'RushAtt'].sum()
-        #         ind_total_RuY = df.loc[df['Team'] == player_team, 'RushYds'].sum()
-        #         ind_total_RuT = df.loc[df['Team'] == player_team, 'RushTD'].sum()
-
-        #         total_ind_pass_att += ind_total_PA
-        #         total_ind_pass_yards += ind_total_PY
-        #         total_ind_pass_td += ind_total_PT
-        #         total_ind_int += ind_total_int
-        #         total_ind_targets += ind_total_T
-        #         total_ind_rec += ind_total_R
-        #         total_ind_rec_yards += ind_total_RY
-        #         total_ind_rec_td += ind_total_RT
-        #         total_ind_rush_att += ind_total_Ru
-        #         total_ind_rush_yards += ind_total_RuY
-        #         total_ind_rush_td += ind_total_RuT
 
         # Save result
         totals.append({'Player': player, 'Pos.': player_pos, 'Team': player_team, 'TeamTotalPassAtt': total_ind_pass_att, 'TeamTotalPassYds': total_ind_pass_yards, 'TeamTotalPassTD': total_ind_pass_td, 'TeamTotalInt': total_ind_int, 'TeamTotalTgt': total_ind_targets , 'TeamTotalRec': total_ind_rec, 'TeamTotalRecYds': total_ind_rec_yards, 'TeamTotalRecTD': total_ind_rec_td, 'TeamTotalRushAtt': total_ind_rush_att, 'TeamTotalRushYds': total_ind_rush_yards, 'TeamTotalRushTD': total_ind_rush_td})
@@ -2669,25 +1161,6 @@ def usefulstats(dflist, totalstats, individualtotals):
     # Initialize containers for computed values
     stat_fields = ['PassAtt', 'Cmp', 'PassYds', 'PassTD', 'Int', 'Tgt', 'Rec', 'RecYds', 'RecTD', 'RushAtt', 'RushYds', 'RushTD']
 
-    # Create per-player stat collections
-    player_stats = defaultdict(lambda: defaultdict(list))
-    player_games_played = defaultdict(int)
-
-    # Precompute all stats from all DataFrames
-    # for df in dflist:
-    #     if 'Player' not in df.columns:
-    #         continue
-
-    #     for row in df.itertuples(index=False):
-    #         player = getattr(row, 'Player')
-
-    #         player_games_played[player] += 1
-
-    #         for stat in stat_fields:
-    #             if hasattr(row, stat):
-    #                 val = getattr(row, stat)
-    #                 if pd.notnull(val):
-    #                     player_stats[player][stat].append(val)
     # Create per-player stat collections
     player_stats = defaultdict(lambda: defaultdict(list))
     player_games_played = defaultdict(int)
@@ -2818,15 +1291,9 @@ def get_schedule(schedule, week):
 
     week = min(week, 18)
 
-    schedule_map = {
-        row[0]: row[week]
-        for row in schedule.itertuples(index=False)
-    }
+    schedule_map = {row[0]: row[week] for row in schedule.itertuples(index=False)}
 
-    schedule_df = pd.DataFrame({
-        'Team': list(schedule_map.keys()),
-        'Opp': list(schedule_map.values())
-    })
+    schedule_df = pd.DataFrame({'Team': list(schedule_map.keys()), 'Opp': list(schedule_map.values())})
 
     schedule_df['Week'] = week
 
@@ -2851,16 +1318,14 @@ def teamtotals(dflist, schedule):
         total_team_int = 0
 
         for df in dflist:
-            #if player in df['Player'].values:
-                # Get the player's team (assumes 1 team per player per df)
-            #team = df.loc[df['Team'] == team, 'Team'].iloc[0]
+            # Get the player's team (assumes 1 team per player per df)
             matching_team = df.loc[df['Team'] == team, 'Team']
             if not matching_team.empty:
                 team = matching_team.iloc[0]  # update only if found
             else:
                 pass  # team stays as the last found
 
-            # Sum Cmp for all players on the same team
+            # Sum for all players on the same team
             team_total_C = df.loc[df['Team'] == team, 'Cmp'].sum()
             team_total_PY = df.loc[df['Team'] == team, 'PassYds'].sum()
             team_total_PT = df.loc[df['Team'] == team, 'PassTD'].sum()
@@ -2907,19 +1372,34 @@ def teamtotals(dflist, schedule):
 
 
 def apply_corrections(TeamTotals, dflist):
+    # Loop through each statistical column, excluding the Team column
     for column in TeamTotals.columns[1:]:
+        # Convert the statistical column to numeric values
         TeamTotals[column] = TeamTotals[column].astype(float)
+        # Calculate the league-wide average for the current statistic
         league_average = TeamTotals[column].mean()
+        # Loop through each team
         for row_index, team in enumerate(TeamTotals['Team']):
+            # Initialize the team's bye week counter
             bye_count = 0
+            # Check every dataframe to determine whether the team had a BYE
             for df in dflist:
+                # Get the rows belonging to the current team
                 team_row = df[df['Team'] == team]
+                # Check if any of the team's statistical entries indicate a BYE
                 if not team_row.empty and (team_row.iloc[0, 1:] == 'BYE').any():
                     bye_count += 1
+            # Calculate the number of games the team actually played
+            # by subtracting bye weeks from the total number of dataframes
             games_played = len(dflist) - bye_count
-            correction = (TeamTotals.loc[row_index, column] - league_average) / games_played / league_average
+            # Calculate the team's correction relative to the league average
+            # Divide by games played and league average to normalize the difference
+            correction = ((TeamTotals.loc[row_index, column] - league_average)/ games_played/ league_average)
+            # Replace the original statistic with its calculated correction
             TeamTotals.loc[row_index, column] = correction
+        # Calculate the standard deviation of the corrected values across teams
         TeamTotals[column + 'StDev'] = TeamTotals[column].std()
+    # Return the dataframe containing corrected statistics and standard deviations
     return TeamTotals
 
 
@@ -2944,21 +1424,16 @@ def weeklySuperFlexdataframe(useful, teamtotals):
     SuperFlex['Team'] = useful['Team']
     SuperFlex['Pos.'] = useful['Pos.']
 
-
     players = []
-
     predictedrushes = []
     predictedrushyards = []
     predictedrushtds = []
-
     predictedreceptions = []
     predictedreceivingyards = []
     predictedreceivingtds = []
-
     predictedpassingyards = []
     predictedpassingtds = []
     predictedints = []
-
     pprs = []
     stds = []
 
@@ -2971,20 +1446,14 @@ def weeklySuperFlexdataframe(useful, teamtotals):
             rushes = np.zeros(n_simulations)
             rushyards = np.zeros(n_simulations)
             rushtds= np.zeros(n_simulations)
-
             receptions = np.zeros(n_simulations)
             receivingyards = np.zeros(n_simulations)
             receivingtds = np.zeros(n_simulations)
-
             passingyards = np.zeros(n_simulations)
             passingtds = np.zeros(n_simulations)
             ints = np.zeros(n_simulations)
             
         else:
-            # if opp is None:
-            #     print("Player:", row['Player'], row['Team'])
-            #     continue
-            # team = team_stats[opp]
             if pd.isna(opp):
                 print("Missing opponent:", row['Player'], row['Team'])
                 continue
@@ -3001,11 +1470,9 @@ def weeklySuperFlexdataframe(useful, teamtotals):
             rushes = (row['RushAtt'] / row['G']) + row['RushStDev'] * randoms[0] * (1 + team['RushAttAAV'] * row['Rush%'] * team['RushAttAAVStDev'] * randoms[1])
             rushyards = (row['RushYds'] / row['G']) + row['RushYdsStDev'] * randoms[2] * (1 + team['RushYdsAAV'] * row['RushYds%'] * team['RushYdsAAVStDev'] * randoms[3])
             rushtds = (row['RushTD'] / row['G']) + row['RushTDStDev'] * randoms[4] * (1 + team['RushTDAAV'] * row['RushTD%'] * team['RushTDAAVStDev'] * randoms[5])
-
             receptions = (row['Tgt'] / row['G']) * row['IndCatch%'] + row['TgtStDev'] * row['IndCatch%']* randoms[6] * (1 + team['RecAAV'] * row['TmCatch%'] * team['RecAAVStDev'] * randoms[7])
             receivingyards = (row['RecYds'] / row['G']) + row['RecYdsStDev'] * randoms[8] * (1 + team['RecYdsAAV'] * row['RecYds%'] * team['RecYdsAAVStDev'] * randoms[9])
             receivingtds = (row['RecTD'] / row['G']) + row['RecTDStDev'] * randoms[10] * (1 + team['RecTDAAV'] * row['RecTD%'] * team['RecTDAAVStDev'] * randoms[11])
-
             passingyards = (row['PassYds'] / row['G']) + row['PassYdsStDev'] * randoms[12] * (1 + team['PassYdsAAV'] * row['PassYds%'] * team['PassYdsAAVStDev'] * randoms[13])
             passingtds = (row['PassTD'] / row['G']) + row['PassTDStDev'] * randoms[14] * (1 + team['PassTDAAV'] * row['PassTD%'] * team['PassTDAAVStDev'] * randoms[15])
             ints = (row['Int'] / row['G']) + row['IntStDev'] * randoms[16] * (1 + team['IntAAV'] * row['Int%'] * team['IntAAVStDev'] * randoms[17])
@@ -3015,33 +1482,18 @@ def weeklySuperFlexdataframe(useful, teamtotals):
         predictedrushes.append(np.clip(np.round(rushes.mean()).astype(int), 0, None))
         predictedrushyards.append(np.clip(np.round(rushyards.mean()).astype(int), 0, None))
         predictedrushtds.append(np.clip(np.round(rushtds.mean(),1), 0, None))
-
         predictedreceptions.append(np.clip(np.round(receptions.mean()).astype(int), 0, None))
         predictedreceivingyards.append(np.clip(np.round(receivingyards.mean()).astype(int), 0, None))
         predictedreceivingtds.append(np.clip(np.round(receivingtds.mean(),1), 0, None))
-
         predictedpassingyards.append(np.clip(np.round(passingyards.mean()).astype(int), 0, None))
         predictedpassingtds.append(np.clip(np.round(passingtds.mean(),1), 0, None))
         predictedints.append(np.clip(np.round(ints.mean(),1), 0, None))
 
         # Fantasy scoring
-        ppr = (
-            np.round(rushyards.mean()).astype(int) / 10 +
-            np.round(receivingyards.mean()).astype(int) / 10 +
-            np.round(passingyards.mean()).astype(int) / 25 +
-            np.round(receptions.mean()).astype(int) +
-            (np.round(rushtds.mean(),1) + np.round(receivingtds.mean(),1)) * 6 +
-            np.round(passingtds.mean(),1) * 4
-        )
+        ppr = (np.round(rushyards.mean()).astype(int) / 10 + np.round(receivingyards.mean()).astype(int) / 10 + np.round(passingyards.mean()).astype(int) / 25 + np.round(receptions.mean()).astype(int) + (np.round(rushtds.mean(),1) + np.round(receivingtds.mean(),1)) * 6 + np.round(passingtds.mean(),1) * 4)
         pprs.append(ppr)
 
-        std = (
-            np.round(rushyards.mean()).astype(int) / 10 +
-            np.round(receivingyards.mean()).astype(int) / 10 +
-            np.round(passingyards.mean()).astype(int) / 25 +
-            (np.round(rushtds.mean(),1) + np.round(receivingtds.mean(),1)) * 6 +
-            np.round(passingtds.mean(),1) * 4
-        )
+        std = (np.round(rushyards.mean()).astype(int) / 10 + np.round(receivingyards.mean()).astype(int) / 10 + np.round(passingyards.mean()).astype(int) / 25 + (np.round(rushtds.mean(),1) + np.round(receivingtds.mean(),1)) * 6 + np.round(passingtds.mean(),1) * 4)
         stds.append(std)
 
     SuperFlex['RushAtt'] = predictedrushes
@@ -3140,112 +1592,6 @@ def injuryremovalweekly(superflex, remove_doubtful=False):
 
     return superflex
 
-#def injuryremovalweekly(superflex):
-    url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
-    injury_data = response.json()
-    hurtplayers = []
-
-    for team_group in injury_data.get("injuries", []):
-        team_name = team_group.get("team", {}).get("displayName", "")
-        for player in team_group.get("injuries", []):
-            athlete = player.get("athlete", {})
-            hurtplayers.append({"name": athlete.get("displayName", ""), "team": team_name, "status": player.get("status", ""), "injury": player.get("type", {}).get("name", "")})
-
-    IR_Players = [player["name"] for player in hurtplayers if player["status"] in ["Out", "Injured Reserve"]]
-    print("Total injury records:", len(hurtplayers))
-    print("Players being removed:", IR_Players)
-
-    superflex = superflex[~superflex["Player"].isin(IR_Players)]
-    return superflex
-#def injuryremovalweekly(superflex):
-    #Erasing Injured Players from DataFrames using ESPN
-
-    # URL of the website you want to scrape
-    url = 'https://www.espn.com/nfl/injuries'
-
-    # Send an HTTP GET request to the URL
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Referer": "https://www.espn.com/",
-        "Connection": "keep-alive",
-    }
-
-    response = requests.get(url, headers=headers, timeout=30)
-
-    print("Status:", response.status_code)
-    print("URL:", response.url)
-    print("Headers:", dict(response.headers))
-    print("Content:", repr(response.content[:500]))
-    soup = BeautifulSoup(response.text, "html.parser")
-    print("Team spans:", len(soup.find_all("span", class_="injuries__teamName")))
-    print("Tables:", len(soup.find_all("table")))
-    print("All table classes:", [t.get("class") for t in soup.find_all("table")])
-    print("Injury-related classes:", [
-        c for c in set(
-            cls
-            for tag in soup.find_all(class_=True)
-            for cls in tag.get("class", [])
-        )
-        if "injur" in c.lower()
-    ])
-    # Get all team name spans
-    team_spans = soup.find_all("span", class_="injuries__teamName")
-
-    # Get all tables (assumed in same order as teams)
-    tables = soup.find_all("table")
-    hurtplayers = []
-    # Loop through team/table pairs
-    for team_span, table in zip(team_spans, tables):
-
-        # Extract headers
-        headers = [th.get_text(strip=True).lower() for th in table.find_all("th")]
-        print(headers)
-        # Extract rows
-        rows = table.find_all("tr")[1:]  # skip header row
-        for row in rows:
-            cols = row.find_all("td")
-            if len(cols) != len(headers):
-                continue  # skip malformed rows
-            data = {}
-            for i in range(len(headers)):
-                # If it's a link (e.g. player name), get the text
-                link = cols[i].find("a")
-                text = link.get_text(strip=True) if link else cols[i].get_text(strip=True)
-                data[headers[i]] = text
-            hurtplayers.append(data)
-
-
-    #List_All_Dataframes = [SuperFlex, Flex, WR, RB, TE, QB]
-
-    IR_Players = [
-        player['name']
-        for player in hurtplayers
-        if player.get('status') in ['Out', 'Injured Reserve']
-    ]
-
-
-    print(IR_Players)
-    #print(superflex.columns.tolist())
-    #print(superflex['Player'].isin(IR_Players).value_counts())
-    superflex = superflex[~superflex['Player'].isin(IR_Players)]
-    #superflex.loc[superflex['Player'].isin(IR_Players), ~superflex.columns.isin(['Player', 'Team', 'Rank', 'Pos.'])] = 0
-    #superflex.loc[superflex['Player'].isin(IR_Players), [c for c in superflex.columns if c not in ['Player', 'Team', 'Rank', 'Pos.']]] = 0
-
-    #Useful = useful[~useful['Player'].isin(IR_Players)]
-    #SuperFlex = SuperFlex[~SuperFlex['Player'].isin(IR_Players)]
-    #Flex = Flex[~Flex['Player'].isin(IR_Players)]
-    #WR = WR[~WR['Player'].isin(IR_Players)]
-    #RB = RB[~RB['Player'].isin(IR_Players)]
-    #TE = TE[~TE['Player'].isin(IR_Players)]
-    #QB = QB[~QB['Player'].isin(IR_Players)]
-
-    return superflex
-
 
 def get_starting_qbs(dataframe):
 
@@ -3260,19 +1606,18 @@ def get_starting_qbs(dataframe):
             name = name.split(",")
             name = name[1].split()[0] + " " + name[0].split()[0]
             name = name.replace("JJ ", "J.J. ").replace("CJ ", "C.J. ")
-            #name = " ".join(name[1].split()[:1]) + " " + name[0].split()[0]
             name = " ".join(word.title() if word.isupper() else word for word in name.split())
-            #name = name[0].upper() + name[1:]
             qbs.append(name)
 
     qbs = list(dict.fromkeys(qbs))
+    #Check for QBs that are starting and set all QBs not starting to 0 stats
     for index, row in dataframe.iterrows():
         if row['Pos.'] == 'QB' and row['Player'] not in qbs:
             dataframe.loc[index, dataframe.select_dtypes(include='number').columns] = 0
     #Loop for checking the starters are correct
-    #for index, row in dataframe.iterrows():
-    #    if row['Pos.'] == 'QB':
-    #        print(row['Player'], row['Player'] in qbs)
+    # for index, row in dataframe.iterrows():
+    #     if row['Pos.'] == 'QB':
+    #         print(row['Player'], row['Player'] in qbs)
 
     return dataframe
 
